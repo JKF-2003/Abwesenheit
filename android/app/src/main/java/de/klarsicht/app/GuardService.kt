@@ -389,9 +389,10 @@ class GuardService : AccessibilityService() {
     }
 
     /** „Fehlalarm – nicht senden“ auf dem Meldebildschirm. */
-    fun skipReport() {
+    fun skipReport(toApp: Boolean = false) {
         endReport(goHome = false)
-        if (!Relapse.isLocked(prefs) && prefs.redirectMode == "app" && redirectToApp(prefs.redirectApp)) return
+        val wantsApp = toApp || prefs.redirectMode == "app" || prefs.afterMessage == "auto"
+        if (!Relapse.isLocked(prefs) && wantsApp && redirectToApp(prefs.redirectApp)) return
         overlay.hide()
         performGlobalAction(GLOBAL_ACTION_HOME)
     }

@@ -32,6 +32,10 @@ class Prefs(context: Context) {
     /** "message" = Hinweis anzeigen, "app" = in gewählte App umleiten, "home" = Startbildschirm */
     val redirectMode get() = sp.getString(REDIRECT_MODE, "message") ?: "message"
     val redirectApp get() = sp.getString(REDIRECT_APP, "") ?: ""
+    /** Nach dem Hinweis: "none" = nur Weiter, "button" = Knopf „Öffne App“, "auto" = automatisch zur App */
+    val afterMessage get() = sp.getString(AFTER_MESSAGE, "button") ?: "button"
+    val redirectAfterLock get() = sp.getBoolean(REDIRECT_AFTER_LOCK, false)
+    val hasRedirectApp get() = redirectApp.isNotBlank()
     val redirectMessage: String
         get() = sp.getString(REDIRECT_MESSAGE, null)?.takeIf { it.isNotBlank() } ?: DEFAULT_MESSAGE
 
@@ -98,6 +102,8 @@ class Prefs(context: Context) {
         const val REDIRECT_MODE = "redirect_mode"
         const val REDIRECT_APP = "redirect_app"
         const val REDIRECT_MESSAGE = "redirect_message"
+        const val AFTER_MESSAGE = "after_message"
+        const val REDIRECT_AFTER_LOCK = "redirect_after_lock"
         const val LOCK_ENABLED = "lock_enabled"
         const val RELAPSE_THRESHOLD = "relapse_threshold"
         const val RELAPSE_WINDOW = "relapse_window"

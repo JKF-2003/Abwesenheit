@@ -46,6 +46,7 @@ class Settings:
     redirect_mode: str = "message"  # message | program | url | none
     redirect_target: str = ""  # Programmpfad oder URL
     redirect_message: str = DEFAULT_MESSAGE
+    after_message: str = "button"  # none | button | auto
     # Sperre
     lock_enabled: bool = True
     relapse_threshold: int = 3

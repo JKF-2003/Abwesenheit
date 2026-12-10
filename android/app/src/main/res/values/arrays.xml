@@ -15,13 +15,24 @@
 
     <string-array name="redirect_labels">
         <item>Hinweis mit meiner Nachricht anzeigen</item>
-        <item>Direkt zu einer gewählten App umleiten</item>
+        <item>Sofort zur gewählten App (ohne Hinweis)</item>
         <item>Nur zum Startbildschirm</item>
     </string-array>
     <string-array name="redirect_values">
         <item>message</item>
         <item>app</item>
         <item>home</item>
+    </string-array>
+
+    <string-array name="after_message_labels">
+        <item>Nur „Weiter“-Knopf</item>
+        <item>Knopf „Öffne App“ anzeigen – ich entscheide selbst</item>
+        <item>Nach 5 Sekunden automatisch zur App</item>
+    </string-array>
+    <string-array name="after_message_values">
+        <item>none</item>
+        <item>button</item>
+        <item>auto</item>
     </string-array>
 
     <string-array name="window_labels">

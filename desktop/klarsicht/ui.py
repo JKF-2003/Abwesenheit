@@ -21,8 +21,8 @@ ACCENT = "#2E7D6B"
 LIGHT = "#A8D5C8"
 REDIRECT_MODES = {
     "message": "Hinweis mit meiner Nachricht anzeigen",
-    "program": "Programm starten",
-    "url": "Webseite öffnen",
+    "program": "Sofort mein Programm starten (ohne Hinweis)",
+    "url": "Sofort meine Webseite öffnen (ohne Hinweis)",
     "none": "Nichts weiter (nur schließen)",
 }
 SENSITIVITY_TEXT = {1: "1 – nur eindeutige Fälle", 2: "2 – zurückhaltend", 3: "3 – ausgewogen (empfohlen)",
@@ -107,19 +107,42 @@ class Overlay:
         if s.lock_enabled:
             info += f" · noch {left} bis zur Sperre ({relapse.format_duration(s.lock_duration_s)})"
         self._label(f, info, 11, fg=LIGHT).pack(pady=(10, 20))
-        btn = tk.Button(f, text="Weiter (5)", state="disabled", font=("Segoe UI", 13), width=22,
-                        command=self.destroy, relief="flat", bg="white", fg=DARK)
+        target = s.redirect_target.strip()
+        name = os.path.basename(target.rstrip("/\\")) or target
+        auto = bool(target) and s.after_message == "auto"
+        offer = bool(target) and s.after_message == "button"
+        go = lambda: (self.destroy(), system.launch(target))  # noqa: E731
+        btn = tk.Button(f, text=f"Weiter zu {name} (5)" if auto else "Weiter (5)", state="disabled",
+                        font=("Segoe UI", 13), width=30, command=go if auto else self.destroy,
+                        relief="flat", bg="white", fg=DARK)
         btn.pack()
+        open_btn = None
+        if offer:
+            open_btn = tk.Button(f, text=f"Öffne {name} (5)", state="disabled", font=("Segoe UI", 13), width=30,
+                                 command=go, relief="flat", bg="white", fg=DARK)
+            open_btn.pack(pady=(8, 0))
+        if auto:
+            tk.Button(f, text="Nur schließen", font=("Segoe UI", 10), bg=DARK, fg=LIGHT, relief="flat",
+                      activebackground=DARK, command=self.destroy).pack(pady=(8, 0))
         remaining = [5]
 
         def tick():
             remaining[0] -= 1
-            if remaining[0] <= 0:
-                btn.configure(text="Weiter", state="normal")
-                self._after = None
-            else:
-                btn.configure(text=f"Weiter ({remaining[0]})")
+            if remaining[0] > 0:
+                btn.configure(text=f"Weiter zu {name} ({remaining[0]})" if auto else f"Weiter ({remaining[0]})")
+                if open_btn:
+                    open_btn.configure(text=f"Öffne {name} ({remaining[0]})")
                 self._after = self.app.root.after(1000, tick)
+                return
+            self._after = None
+            if auto:
+                go()
+                return
+            btn.configure(text="Weiter", state="normal")
+            if open_btn:
+                open_btn.configure(text=f"Öffne {name}", state="normal")
+
+        self._after = self.app.root.after(1000, tick)
 
         self._after = self.app.root.after(1000, tick)
 
@@ -286,9 +309,14 @@ class App:
         mode = self._var("redirect_mode")
         for key, text in REDIRECT_MODES.items():
             ttk.Radiobutton(f, text=text, value=key, variable=mode).pack(anchor="w")
-        ttk.Label(f, text="Programmpfad oder Webseite (für „Programm starten“ / „Webseite öffnen“):").pack(
+        ttk.Label(f, text="Mein Programm bzw. meine Webseite für Umleitungen (Pfad oder https://…):").pack(
             anchor="w", pady=(10, 0))
         ttk.Entry(f, textvariable=self._var("redirect_target"), width=70).pack(anchor="w")
+        ttk.Label(f, text="Nach dem Hinweis-Bildschirm:").pack(anchor="w", pady=(10, 0))
+        after = self._var("after_message")
+        for key, text in (("none", "Nur „Weiter“-Knopf"), ("button", "Knopf „Öffnen“ anzeigen – ich entscheide selbst"),
+                          ("auto", "Nach 5 Sekunden automatisch öffnen")):
+            ttk.Radiobutton(f, text=text, value=key, variable=after).pack(anchor="w")
         ttk.Label(f, text="Meine Nachricht:").pack(anchor="w", pady=(10, 0))
         self._textbox(f, "redirect_message", 5)
 

@@ -75,8 +75,22 @@
 
         <ListPreference
             app:key="redirect_app"
-            app:title="Umleiten zu App"
+            app:title="Meine App für Umleitungen"
             app:useSimpleSummaryProvider="true" />
+
+        <ListPreference
+            app:defaultValue="button"
+            app:entries="@array/after_message_labels"
+            app:entryValues="@array/after_message_values"
+            app:key="after_message"
+            app:title="Nach dem Hinweis-Bildschirm"
+            app:useSimpleSummaryProvider="true" />
+
+        <SwitchPreferenceCompat
+            app:defaultValue="false"
+            app:key="redirect_after_lock"
+            app:summary="Wenn eine Sperre abgelaufen ist, direkt die gewählte App öffnen"
+            app:title="Nach Ende der Sperre zur App" />
 
         <EditTextPreference
             app:key="redirect_message"

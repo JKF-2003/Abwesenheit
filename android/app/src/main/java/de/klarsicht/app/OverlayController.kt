@@ -136,27 +136,44 @@ class OverlayController(private val service: GuardService) {
         else "Heute: $today Vorfall/Vorfälle"
         root.addView(text(info, 13f, color = Color.parseColor("#A8D5C8")))
 
-        val ok = button("Weiter (5)") { hide() }.apply { isEnabled = false }
+        val app = prefs.redirectApp
+        val appName = if (prefs.hasRedirectApp) appLabel(app) else ""
+        val auto = prefs.hasRedirectApp && prefs.afterMessage == "auto"
+        val showAppButton = prefs.hasRedirectApp && prefs.afterMessage == "button"
+
+        // Kurz innehalten: Knöpfe erst nach 5 Sekunden aktiv
+        val ok = if (auto) button("Weiter zu $appName (5)") { service.redirectToApp(app) }
+        else button("Weiter (5)") { hide() }
+        ok.isEnabled = false
         root.addView(ok)
-        if (prefs.redirectApp.isNotBlank()) {
-            root.addView(button("Öffne ${appLabel(prefs.redirectApp)}") {
-                service.redirectToApp(prefs.redirectApp)
+        val openApp = if (showAppButton) button("Öffne $appName (5)") { service.redirectToApp(app) }
+            .apply { isEnabled = false }.also { root.addView(it) } else null
+        if (auto) {
+            root.addView(button("Nur schließen") { hide() }.apply {
+                setTextColor(Color.parseColor("#A8D5C8"))
+                background = null
             })
         }
         show(Mode.MESSAGE, ScrollView(service).apply { addView(root); isFillViewport = true })
 
-        // "Weiter" erst nach 5 Sekunden – kurz innehalten
         var remaining = 5
         val tick = object : Runnable {
             override fun run() {
                 remaining--
-                if (remaining <= 0) {
-                    ok.text = "Weiter"
-                    ok.isEnabled = true
-                } else {
-                    ok.text = "Weiter ($remaining)"
+                if (remaining > 0) {
+                    ok.text = if (auto) "Weiter zu $appName ($remaining)" else "Weiter ($remaining)"
+                    openApp?.text = "Öffne $appName ($remaining)"
                     main.postDelayed(this, 1000)
+                    return
                 }
+                if (auto) {
+                    service.redirectToApp(app) // automatisch weiterleiten
+                    return
+                }
+                ok.text = "Weiter"
+                ok.isEnabled = true
+                openApp?.text = "Öffne $appName"
+                openApp?.isEnabled = true
             }
         }
         main.postDelayed(tick, 1000)
@@ -246,6 +263,14 @@ class OverlayController(private val service: GuardService) {
             setTextColor(Color.parseColor("#A8D5C8"))
             background = null
         })
+        if (prefs.hasRedirectApp && prefs.afterMessage == "button") {
+            root.addView(button("Fehlalarm – zu ${appLabel(prefs.redirectApp)}") {
+                service.skipReport(toApp = true)
+            }.apply {
+                setTextColor(Color.parseColor("#A8D5C8"))
+                background = null
+            })
+        }
         show(Mode.REPORT, ScrollView(service).apply { addView(root); isFillViewport = true }, focusable = true)
 
         var remaining = 5
@@ -297,6 +322,7 @@ class OverlayController(private val service: GuardService) {
                 val rest = prefs.lockUntil - System.currentTimeMillis()
                 if (rest <= 0) {
                     hide()
+                    if (prefs.redirectAfterLock && prefs.hasRedirectApp) service.redirectToApp(prefs.redirectApp)
                     return
                 }
                 countdown.text = Relapse.formatRemaining(rest)
