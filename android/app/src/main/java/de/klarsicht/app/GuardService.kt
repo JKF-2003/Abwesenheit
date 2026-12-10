@@ -388,6 +388,15 @@ class GuardService : AccessibilityService() {
         }
     }
 
+    /** Nachricht ist raus: Sperre greift wieder, sonst ggf. zur gewählten App weiter. */
+    private fun afterReportSent() {
+        val locked = Relapse.isLocked(prefs)
+        endReport(goHome = locked)
+        if (locked) return
+        val wantsApp = prefs.redirectMode == "app" || prefs.afterMessage == "auto"
+        if (wantsApp && prefs.hasRedirectApp) redirectToApp(prefs.redirectApp)
+    }
+
     /** „Fehlalarm – nicht senden“ auf dem Meldebildschirm. */
     fun skipReport(toApp: Boolean = false) {
         endReport(goHome = false)
@@ -515,7 +524,7 @@ class GuardService : AccessibilityService() {
                 " (${send.viewIdResourceName ?: send.contentDescription})"
             if (!ok) toast("Bitte in WhatsApp selbst auf Senden tippen.")
             // Kurz danach greift die Sperre wieder (falls aktiv)
-            main.postDelayed({ endReport(goHome = Relapse.isLocked(prefs)) }, 2500)
+            main.postDelayed({ afterReportSent() }, 2500)
         }, 400)
     }
 
