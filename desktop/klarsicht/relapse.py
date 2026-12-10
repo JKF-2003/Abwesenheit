@@ -19,15 +19,15 @@ def decide(log, now: float, window_s: float, threshold: int):
     return updated, True, False
 
 
-def register(store, reason: str, now: float | None = None) -> bool:
-    """Registriert einen Vorfall. True, wenn dadurch eine Sperre beginnt."""
+def register(store, reason: str, now: float | None = None) -> tuple[bool, bool]:
+    """Registriert einen Vorfall. Gibt (neuer_rückfall, sperre_begonnen) zurück."""
     now = time.time() if now is None else now
     s, st = store.settings, store.state
     with store.lock:
         st.last_reason = reason
         if is_locked(store, now):
             store.save_state()
-            return False
+            return False, False
         log, counted, lock = decide(st.window_log, now, s.relapse_window_min * 60, s.relapse_threshold)
         if counted:
             st.history = [t for t in st.history if now - t < HISTORY_S] + [now]
@@ -36,7 +36,7 @@ def register(store, reason: str, now: float | None = None) -> bool:
         if lock:
             st.lock_until = now + s.lock_duration_s
         store.save_state()
-        return lock
+        return counted, lock
 
 
 def is_locked(store, now: float | None = None) -> bool:

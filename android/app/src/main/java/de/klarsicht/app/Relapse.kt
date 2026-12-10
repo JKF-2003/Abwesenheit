@@ -22,17 +22,20 @@ object Relapse {
         else Decision(updated, counted = true, lock = false)
     }
 
-    /** Registriert einen Vorfall. @return true, wenn dadurch eine Sperre beginnt. */
+    /** @property counted neuer Rückfall (nicht nur Wiederholung derselben Situation) */
+    data class Result(val counted: Boolean, val lockStarted: Boolean)
+
+    /** Registriert einen Vorfall. */
     @Synchronized
-    fun register(prefs: Prefs, reason: String, now: Long = System.currentTimeMillis()): Boolean {
+    fun register(prefs: Prefs, reason: String, now: Long = System.currentTimeMillis()): Result {
         prefs.lastReason = reason
-        if (isLocked(prefs, now)) return false
+        if (isLocked(prefs, now)) return Result(counted = false, lockStarted = false)
         val d = decide(prefs.windowLog, now, prefs.relapseWindowMin * 60_000L, prefs.relapseThreshold)
         if (d.counted) prefs.history = prefs.history.filter { now - it < HISTORY_MS } + now
         val lock = d.lock && prefs.lockEnabled
         prefs.windowLog = if (d.lock && !prefs.lockEnabled) emptyList() else d.log
         if (lock) prefs.lockUntil = now + prefs.lockDurationSec * 1000L
-        return lock
+        return Result(d.counted, lock)
     }
 
     fun isLocked(prefs: Prefs, now: Long = System.currentTimeMillis()) = prefs.lockUntil > now

@@ -7,6 +7,7 @@ Klarsicht ist eine App für **Android** und **PC (Windows, Linux)**, die dir hil
 - 🌐 **Webseiten & Apps:** Pornoseiten und gesperrte Apps werden erkannt und verlassen. **Wörter wie „Porno“ kannst du weiterhin schreiben und suchen.** Gesperrt wird nur das Öffnen der Seite selbst.
 - ↪️ **Reaktion frei wählbar:** Hinweis mit deiner eigenen Nachricht, Umleitung in eine App deiner Wahl (Android) bzw. ein Programm/eine Webseite (PC) oder nur zum Startbildschirm.
 - 🔒 **Sperre bei Rückfällen:** Nach *X* Vorfällen innerhalb von *Y* Minuten wird das Gerät für *Z* Minuten gesperrt. Ausgewählte Apps bleiben nutzbar, Telefon/Notruf immer. X, Y und Z stellst du selbst ein.
+- 💬 **Vertrauensperson per WhatsApp (optional):** Nach jedem Rückfall fragt Klarsicht nach dem Grund und schickt „Ich wurde heute rückfällig. Grund: …“ an eine Person deiner Wahl. Auf Wunsch tippt Klarsicht selbst auf „Senden“. Bei einem Fehlalarm kannst du das Senden überspringen.
 - 📊 Statistik: Vorfälle heute / 7 Tage, Zeit seit dem letzten Vorfall.
 
 ---

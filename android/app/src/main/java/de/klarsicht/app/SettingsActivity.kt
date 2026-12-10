@@ -3,11 +3,16 @@ package de.klarsicht.app
 import android.content.Intent
 import android.net.VpnService
 import android.os.Bundle
+import android.provider.ContactsContract
 import android.text.InputType
+import android.widget.Toast
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.preference.EditTextPreference
 import androidx.preference.ListPreference
 import androidx.preference.MultiSelectListPreference
+import androidx.preference.Preference
+import androidx.preference.SwitchPreferenceCompat
 import androidx.preference.PreferenceFragmentCompat
 
 class SettingsActivity : AppCompatActivity() {
@@ -40,6 +45,41 @@ class SettingsActivity : AppCompatActivity() {
     }
 
     class SettingsFragment : PreferenceFragmentCompat() {
+        /** Kontaktauswahl ohne Kontakte-Berechtigung (Android gibt nur den gewählten Eintrag frei). */
+        private val pickContact = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { res ->
+            val uri = res.data?.data ?: return@registerForActivityResult
+            val ctx = context ?: return@registerForActivityResult
+            ctx.contentResolver.query(
+                uri,
+                arrayOf(ContactsContract.CommonDataKinds.Phone.NUMBER, ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME),
+                null, null, null,
+            )?.use { c ->
+                if (c.moveToFirst()) {
+                    val number = c.getString(0) ?: ""
+                    val name = c.getString(1) ?: ""
+                    preferenceManager.sharedPreferences?.edit()
+                        ?.putString(Prefs.REPORT_NUMBER, number)
+                        ?.putString(Prefs.REPORT_NAME, name)
+                        ?.apply()
+                    findPreference<EditTextPreference>(Prefs.REPORT_NUMBER)?.text = number
+                    updateContactSummary()
+                }
+            }
+        }
+
+        private fun updateContactSummary() {
+            val prefs = Prefs(requireContext())
+            val valid = WhatsAppReport.normalizeNumber(prefs.reportNumber) != null
+            findPreference<Preference>(Prefs.REPORT_CONTACT)?.summary = when {
+                prefs.reportNumber.isBlank() -> "Tippen, um eine Person aus deinen Kontakten zu wählen"
+                !valid -> "⚠️ Nummer ungültig – bitte mit Ländervorwahl eingeben"
+                prefs.reportName.isNotBlank() -> "${prefs.reportName} (${prefs.reportNumber})"
+                else -> prefs.reportNumber
+            }
+            findPreference<EditTextPreference>(Prefs.REPORT_NUMBER)?.summary =
+                prefs.reportNumber.ifBlank { "Mit Ländervorwahl, z. B. +49 176 1234567" }
+        }
+
         override fun onCreatePreferences(savedInstanceState: Bundle?, rootKey: String?) {
             setPreferencesFromResource(R.xml.preferences, rootKey)
             val ctx = requireContext()
@@ -73,6 +113,31 @@ class SettingsActivity : AppCompatActivity() {
                 it.minLines = 4
                 it.hint = "beispiel.com"
             }
+            findPreference<Preference>(Prefs.REPORT_CONTACT)?.setOnPreferenceClickListener {
+                try {
+                    pickContact.launch(Intent(Intent.ACTION_PICK, ContactsContract.CommonDataKinds.Phone.CONTENT_URI))
+                } catch (_: Throwable) {
+                    Toast.makeText(ctx, "Keine Kontakte-App gefunden – Nummer bitte eintippen", Toast.LENGTH_LONG).show()
+                }
+                true
+            }
+            findPreference<EditTextPreference>(Prefs.REPORT_NUMBER)?.apply {
+                setOnBindEditTextListener { it.inputType = InputType.TYPE_CLASS_PHONE }
+                setOnPreferenceChangeListener { _, _ ->
+                    // Von Hand eingegeben → gespeicherten Kontaktnamen verwerfen
+                    preferenceManager.sharedPreferences?.edit()?.putString(Prefs.REPORT_NAME, "")?.apply()
+                    view?.post { updateContactSummary() }
+                    true
+                }
+            }
+            findPreference<SwitchPreferenceCompat>(Prefs.REPORT_ENABLED)?.setOnPreferenceChangeListener { _, on ->
+                if (on == true && WhatsAppReport.installedPackage(ctx) == null) {
+                    Toast.makeText(ctx, "WhatsApp ist nicht installiert", Toast.LENGTH_LONG).show()
+                }
+                true
+            }
+            updateContactSummary()
+
             findPreference<EditTextPreference>(Prefs.REDIRECT_MESSAGE)?.setOnBindEditTextListener {
                 it.isSingleLine = false
                 it.minLines = 3

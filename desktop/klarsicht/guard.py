@@ -17,7 +17,7 @@ log = logging.getLogger("klarsicht")
 
 class Guard(threading.Thread):
     """Läuft im Hintergrund und meldet Ereignisse über eine Queue an die Oberfläche:
-    ("incident", grund, sperre_begonnen) und ("lock", True/False/None)."""
+    ("incident", grund, sperre_begonnen, neuer_rückfall) und ("lock", True/False/None)."""
 
     def __init__(self, store, events: queue.Queue):
         super().__init__(daemon=True, name="klarsicht-guard")
@@ -103,5 +103,5 @@ class Guard(threading.Thread):
         if now - self._last_incident < 1.5:
             return
         self._last_incident = now
-        lock_started = relapse.register(self.store, reason, now)
-        self.events.put(("incident", reason, lock_started))
+        counted, lock_started = relapse.register(self.store, reason, now)
+        self.events.put(("incident", reason, lock_started, counted))

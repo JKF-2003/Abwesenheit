@@ -72,9 +72,9 @@ class TestRelapse:
     def test_lock_after_threshold(self, tmp_path):
         store = Store(tmp_path)
         store.settings.relapse_threshold = 3
-        assert not relapse.register(store, "a", now=1000)
-        assert not relapse.register(store, "b", now=1100)
-        assert relapse.register(store, "c", now=1200)
+        assert relapse.register(store, "a", now=1000) == (True, False)
+        assert relapse.register(store, "b", now=1100) == (True, False)
+        assert relapse.register(store, "c", now=1200) == (True, True)
         assert relapse.is_locked(store, now=1300)
         assert store.state.lock_until == pytest.approx(1200 + 3600)
         assert len(store.state.history) == 3
@@ -83,7 +83,7 @@ class TestRelapse:
         store = Store(tmp_path)
         store.settings.relapse_threshold = 2
         relapse.register(store, "a", now=1000)
-        assert not relapse.register(store, "a", now=1010)
+        assert relapse.register(store, "a", now=1010) == (False, False)
         assert len(store.state.history) == 1
 
     def test_persisted(self, tmp_path):
@@ -112,3 +112,19 @@ class TestDuration:
     def test_old_minutes_setting_migrated(self, tmp_path):
         (tmp_path / "settings.json").write_text('{"lock_duration_min": 10}', encoding="utf-8")
         assert Store(tmp_path).settings.lock_duration_s == 600
+
+
+class TestWhatsApp:
+    def test_numbers(self):
+        from klarsicht.whatsapp import normalize_number
+
+        assert normalize_number("+49 176 1234567") == "491761234567"
+        assert normalize_number("0176 1234567") == "491761234567"
+        assert normalize_number("0049 (176) 123-4567") == "491761234567"
+        assert normalize_number("123") is None
+
+    def test_message(self):
+        from klarsicht.whatsapp import build_message
+
+        assert build_message("", "") == "Ich wurde heute rückfällig."
+        assert build_message("Ich wurde heute rückfällig.", "Stress") == "Ich wurde heute rückfällig.\nGrund: Stress"

@@ -149,3 +149,20 @@ class LockDurationTest {
         assertEquals("24 Std", LockDuration.format(999_999))
     }
 }
+
+class WhatsAppReportTest {
+    @Test fun normalizesNumbers() {
+        assertEquals("491761234567", WhatsAppReport.normalizeNumber("+49 176 1234567"))
+        assertEquals("491761234567", WhatsAppReport.normalizeNumber("0176 1234567"))
+        assertEquals("491761234567", WhatsAppReport.normalizeNumber("0049 (176) 123-4567"))
+        assertEquals("436641234567", WhatsAppReport.normalizeNumber("+43 664 1234567"))
+        assertNull(WhatsAppReport.normalizeNumber(""))
+        assertNull(WhatsAppReport.normalizeNumber("123"))
+    }
+
+    @Test fun buildsMessage() {
+        assertEquals("Ich wurde heute rückfällig.", WhatsAppReport.buildMessage("", " "))
+        assertEquals("Ich wurde heute rückfällig.\nGrund: Stress",
+            WhatsAppReport.buildMessage("Ich wurde heute rückfällig.", "Stress"))
+    }
+}

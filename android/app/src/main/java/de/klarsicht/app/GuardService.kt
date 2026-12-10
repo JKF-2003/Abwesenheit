@@ -67,6 +67,10 @@ class GuardService : AccessibilityService() {
     private var lastHandledAt = 0L
     /** Kurze Schonfrist, während eine erlaubte App startet (sonst flackert die Sperre). */
     @Volatile private var graceUntil = 0L
+    /** Während der Rückfall-Meldung sind Klarsicht und WhatsApp trotz Sperre erreichbar. */
+    @Volatile private var reportUntil = 0L
+    @Volatile private var autoSendPkg: String? = null
+    @Volatile private var autoSendUntil = 0L
     private var ignoredPkgs: Set<String> = emptySet()
 
     private val prefListener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
@@ -123,6 +127,7 @@ class GuardService : AccessibilityService() {
 
     override fun onAccessibilityEvent(event: AccessibilityEvent) {
         val pkg = event.packageName?.toString() ?: return
+        if (pkg == autoSendPkg) tryAutoSend(pkg)
         when (event.eventType) {
             AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED -> {
                 if (pkg in ignoredPkgs) return
@@ -166,6 +171,10 @@ class GuardService : AccessibilityService() {
     private fun enforceLock(pkg: String): Boolean {
         if (!::prefs.isInitialized) return false
         if (!Relapse.isLocked(prefs)) {
+            if (overlay.mode == OverlayController.Mode.LOCK) overlay.hide()
+            return false
+        }
+        if (isReporting() && (pkg == packageName || pkg in WhatsAppReport.PACKAGES)) {
             if (overlay.mode == OverlayController.Mode.LOCK) overlay.hide()
             return false
         }
@@ -216,7 +225,7 @@ class GuardService : AccessibilityService() {
     // ---------------------------------------------------------------- Bildschirm-Scan
 
     private fun scanScreen() {
-        if (!prefs.scanEnabled || scanning || overlay.isShowing) return
+        if (!prefs.scanEnabled || scanning || overlay.isShowing || isReporting()) return
         val pm = getSystemService(PowerManager::class.java)
         if (!pm.isInteractive) return
         val pkg = currentPackage() ?: foregroundPkg
@@ -263,12 +272,21 @@ class GuardService : AccessibilityService() {
         if (now - lastHandledAt < 1500) return // Ereignis-Flut entprellen
         lastHandledAt = now
 
-        val lockStarted = Relapse.register(prefs, reason, now)
+        val result = Relapse.register(prefs, reason, now)
+        val lockStarted = result.lockStarted
+        val report = result.counted && prefs.reportReady
 
         // Inhalt sofort verlassen: zurück (z. B. vorherige Seite im Browser), dann Startbildschirm
         performGlobalAction(GLOBAL_ACTION_BACK)
         main.postDelayed({
             performGlobalAction(GLOBAL_ACTION_HOME)
+            if (report) {
+                // Erst Grund abfragen und an die Vertrauensperson schicken, danach ggf. Sperre
+                reportUntil = System.currentTimeMillis() + 5 * 60_000L
+                overlay.hide()
+                try { ReportActivity.start(this, reason) } catch (t: Throwable) { Log.w(TAG, "Meldung", t) }
+                return@postDelayed
+            }
             if (lockStarted || Relapse.isLocked(prefs)) {
                 overlay.showLock()
                 return@postDelayed
@@ -293,6 +311,49 @@ class GuardService : AccessibilityService() {
             try { startActivity(intent) } catch (t: Throwable) { Log.w(TAG, "Start fehlgeschlagen: $pkg", t) }
         }, 350)
         return true
+    }
+
+    // ---------------------------------------------------------------- WhatsApp-Meldung
+
+    private fun isReporting() = System.currentTimeMillis() < reportUntil
+
+    fun extendReport() {
+        reportUntil = System.currentTimeMillis() + 2 * 60_000L
+    }
+
+    /** Meldung beendet (gesendet oder übersprungen) → Sperre greift wieder. */
+    fun endReport(goHome: Boolean) {
+        reportUntil = 0L
+        autoSendPkg = null
+        if (goHome) performGlobalAction(GLOBAL_ACTION_HOME)
+        main.postDelayed({ enforceLock(currentPackage() ?: foregroundPkg) }, 400)
+    }
+
+    fun armAutoSend(pkg: String) {
+        autoSendPkg = pkg
+        autoSendUntil = System.currentTimeMillis() + 20_000L
+    }
+
+    /** Tippt im geöffneten WhatsApp-Chat einmal auf „Senden“. */
+    private fun tryAutoSend(pkg: String) {
+        if (System.currentTimeMillis() > autoSendUntil) {
+            autoSendPkg = null
+            return
+        }
+        val root = try { rootInActiveWindow } catch (_: Throwable) { null } ?: return
+        if (root.packageName?.toString() != pkg) return
+        // Nur senden, wenn der vorausgefüllte Text im Eingabefeld steht
+        val entry = root.findAccessibilityNodeInfosByViewId("$pkg:id/entry").firstOrNull()
+        if (entry != null && entry.text.isNullOrBlank()) return
+        val send = root.findAccessibilityNodeInfosByViewId("$pkg:id/send").firstOrNull { it.isEnabled }
+            ?: return
+        autoSendPkg = null
+        main.postDelayed({
+            send.performAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_CLICK)
+            Log.i(TAG, "Meldung gesendet")
+            // Kurz danach greift die Sperre wieder (falls aktiv)
+            main.postDelayed({ endReport(goHome = Relapse.isLocked(prefs)) }, 2500)
+        }, 500)
     }
 
     fun openDialer() {

@@ -10,7 +10,7 @@ import tkinter as tk
 from datetime import datetime
 from tkinter import messagebox, ttk
 
-from klarsicht import APP_NAME, __version__, relapse, system
+from klarsicht import APP_NAME, __version__, relapse, system, whatsapp
 from klarsicht.blocklist import apply_hosts, load_base_domains, normalize_host
 from klarsicht.config import DEFAULT_MESSAGE, Store, config_dir
 from klarsicht.guard import Guard
@@ -173,6 +173,7 @@ class App:
         self.guard = Guard(self.store, self.events)
         self.overlay = Overlay(self)
         self.vars: dict[str, tk.Variable] = {}
+        self.reporting_until = 0.0
         self._build()
         self._load_into_form()
         self.guard.start()
@@ -201,6 +202,7 @@ class App:
         self._tab_sites()
         self._tab_reaction()
         self._tab_lock()
+        self._tab_whatsapp()
 
         bar = ttk.Frame(self.root)
         bar.pack(fill="x", padx=10, pady=(0, 10))
@@ -307,6 +309,20 @@ class App:
                           "Pfad (dann gibt es einen Start-Knopf auf dem Sperrbildschirm):", wraplength=680).pack(
             anchor="w", pady=(10, 0))
         self._textbox(f, "lock_allowed_processes", 5)
+
+    def _tab_whatsapp(self):
+        f = self._tab("WhatsApp")
+        self._check(f, "report_enabled", "Nach jedem Rückfall meine Vertrauensperson per WhatsApp benachrichtigen")
+        ttk.Label(f, text="WhatsApp-Nummer der Person (mit Ländervorwahl, z. B. +49 176 1234567):").pack(
+            anchor="w", pady=(10, 0))
+        ttk.Entry(f, textvariable=self._var("report_number"), width=30).pack(anchor="w")
+        ttk.Label(f, text="Nachricht (dein Grund wird darunter angehängt):").pack(anchor="w", pady=(10, 0))
+        ttk.Entry(f, textvariable=self._var("report_text"), width=60).pack(anchor="w")
+        self._check(f, "report_autosend", "Automatisch senden (Windows: drückt in WhatsApp Enter)")
+        ttk.Label(f, wraplength=680, justify="left", text=(
+            "Nach einem Rückfall fragt Klarsicht nach dem Grund und öffnet WhatsApp (Desktop-App, sonst WhatsApp "
+            "Web) mit der fertigen Nachricht. Bei einem Fehlalarm kannst du das Senden überspringen.")).pack(
+            anchor="w", pady=(12, 0))
 
     def _duration_widget(self, parent):
         """Sperrdauer: logarithmischer Schieberegler (1 Sek … 24 Std), ±-Knöpfe, Schnellwahl."""
@@ -446,9 +462,11 @@ class App:
             while True:
                 ev = self.events.get_nowait()
                 if ev[0] == "incident":
-                    _, reason, lock_started = ev
-                    self.on_incident(reason, lock_started)
+                    _, reason, lock_started, counted = ev
+                    self.on_incident(reason, lock_started, counted)
                 elif ev[0] == "lock":
+                    if time.time() < self.reporting_until:
+                        continue  # Meldung läuft: WhatsApp nicht verdecken
                     allowed = ev[1]
                     if allowed is None:  # eigenes Fenster im Vordergrund
                         if self.overlay.mode != "lock":
@@ -464,9 +482,16 @@ class App:
             self.overlay.destroy()
         self.root.after(200, self.poll)
 
-    def on_incident(self, reason: str, lock_started: bool):
+    def on_incident(self, reason: str, lock_started: bool, counted: bool = False):
         s = self.store.settings
         self.refresh()
+        if counted and s.report_enabled and whatsapp.normalize_number(s.report_number):
+            self.show_report(reason, lock_started)
+            return
+        self._react(reason, lock_started)
+
+    def _react(self, reason: str, lock_started: bool):
+        s = self.store.settings
         if lock_started or relapse.is_locked(self.store):
             self.overlay.show_lock()
             return
@@ -475,6 +500,61 @@ class App:
         elif s.redirect_mode in ("program", "url"):
             if not system.launch(s.redirect_target):
                 self.overlay.show_message(reason)
+
+    # ------------------------------------------------------------------- WhatsApp
+    def show_report(self, reason: str, lock_started: bool):
+        """Fragt den Grund ab und schickt die Meldung an die Vertrauensperson."""
+        s = self.store.settings
+        self.reporting_until = time.time() + 300
+        self.overlay.destroy()
+        self.guard.overlay_visible.set()  # während der Meldung nicht scannen
+        win = tk.Toplevel(self.root)
+        win.title("Rückfall melden")
+        win.configure(bg=DARK, padx=24, pady=20)
+        win.attributes("-topmost", True)
+        win.resizable(False, False)
+        lbl = lambda text, size=11, bold=False, fg="white": tk.Label(  # noqa: E731
+            win, text=text, bg=DARK, fg=fg, wraplength=480, justify="left",
+            font=("Segoe UI", size, "bold" if bold else "normal"))
+        lbl("🛡 Klarsicht hat blockiert", 18, True).pack(anchor="w")
+        lbl(reason, 10, fg=LIGHT).pack(anchor="w", pady=(0, 10))
+        lbl(s.redirect_message or DEFAULT_MESSAGE, 12).pack(anchor="w", pady=(0, 14))
+        lbl("Was war der Grund? (optional)", 11, True).pack(anchor="w")
+        reason_box = tk.Text(win, height=3, width=56, font=("Segoe UI", 11))
+        reason_box.pack(anchor="w", pady=(2, 10))
+        lbl("Diese Nachricht wird per WhatsApp gesendet:", 10, True).pack(anchor="w")
+        preview = tk.Label(win, bg="#DCF8C6", fg="black", justify="left", anchor="w", wraplength=480,
+                           padx=10, pady=8, font=("Segoe UI", 11))
+        preview.pack(fill="x", pady=(2, 14))
+
+        def update(_=None):
+            preview.configure(text=whatsapp.build_message(s.report_text, reason_box.get("1.0", "end")))
+
+        reason_box.bind("<KeyRelease>", update)
+        update()
+        done = [False]
+
+        def finish(send: bool):
+            if done[0]:
+                return
+            done[0] = True
+            text = whatsapp.build_message(s.report_text, reason_box.get("1.0", "end"))
+            win.destroy()
+            self.guard.overlay_visible.clear()
+            if send:
+                whatsapp.open_chat(whatsapp.normalize_number(s.report_number), text, s.report_autosend)
+                # WhatsApp kurz frei lassen; eine aktive Sperre greift danach automatisch wieder
+                self.reporting_until = time.time() + (35 if s.report_autosend else 120)
+            else:
+                self.reporting_until = 0
+                self._react(reason, lock_started)
+
+        tk.Button(win, text="An Vertrauensperson senden", font=("Segoe UI", 12), bg="white", fg=DARK,
+                  relief="flat", command=lambda: finish(True)).pack(fill="x")
+        tk.Button(win, text="Fehlalarm – nicht senden", font=("Segoe UI", 10), bg=DARK, fg=LIGHT, relief="flat",
+                  activebackground=DARK, command=lambda: finish(False)).pack(fill="x", pady=(6, 0))
+        win.protocol("WM_DELETE_WINDOW", lambda: finish(False))
+        reason_box.focus_set()
 
     def show_processes(self):
         win = tk.Toplevel(self.root)

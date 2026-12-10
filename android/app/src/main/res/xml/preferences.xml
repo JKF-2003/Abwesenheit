@@ -84,6 +84,41 @@
             app:title="Meine Nachricht" />
     </PreferenceCategory>
 
+    <PreferenceCategory app:title="Rückfall per WhatsApp melden">
+        <SwitchPreferenceCompat
+            app:defaultValue="false"
+            app:key="report_enabled"
+            app:summaryOff="Aus"
+            app:summaryOn="An: Nach jedem Rückfall wird eine Nachricht an deine Vertrauensperson geschickt"
+            app:title="Vertrauensperson benachrichtigen" />
+
+        <Preference
+            app:dependency="report_enabled"
+            app:key="report_contact"
+            app:title="Person auswählen" />
+
+        <EditTextPreference
+            app:dependency="report_enabled"
+            app:key="report_number"
+            app:summary="Mit Ländervorwahl, z. B. +49 176 1234567"
+            app:title="WhatsApp-Nummer" />
+
+        <EditTextPreference
+            app:defaultValue="Ich wurde heute rückfällig."
+            app:dependency="report_enabled"
+            app:key="report_text"
+            app:title="Nachricht"
+            app:useSimpleSummaryProvider="true" />
+
+        <SwitchPreferenceCompat
+            app:defaultValue="true"
+            app:dependency="report_enabled"
+            app:key="report_autosend"
+            app:summaryOff="Du tippst in WhatsApp selbst auf Senden"
+            app:summaryOn="Klarsicht tippt in WhatsApp automatisch auf Senden"
+            app:title="Automatisch senden" />
+    </PreferenceCategory>
+
     <PreferenceCategory app:title="Sperre bei Rückfällen">
         <SwitchPreferenceCompat
             app:defaultValue="true"

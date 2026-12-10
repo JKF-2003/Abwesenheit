@@ -48,6 +48,15 @@ class Prefs(context: Context) {
         }
     val lockAllowedApps: Set<String> get() = sp.getStringSet(LOCK_ALLOWED_APPS, emptySet()) ?: emptySet()
 
+    // --- WhatsApp-Meldung ------------------------------------------------------------
+    val reportEnabled get() = sp.getBoolean(REPORT_ENABLED, false)
+    val reportNumber get() = sp.getString(REPORT_NUMBER, "") ?: ""
+    val reportName get() = sp.getString(REPORT_NAME, "") ?: ""
+    val reportText: String
+        get() = sp.getString(REPORT_TEXT, null)?.takeIf { it.isNotBlank() } ?: WhatsAppReport.DEFAULT_TEXT
+    val reportAutoSend get() = sp.getBoolean(REPORT_AUTOSEND, true)
+    val reportReady get() = reportEnabled && WhatsAppReport.normalizeNumber(reportNumber) != null
+
     // --- DNS-Filter ------------------------------------------------------------------
     var dnsEnabled: Boolean
         get() = sp.getBoolean(DNS_ENABLED, false)
@@ -95,6 +104,12 @@ class Prefs(context: Context) {
         const val LOCK_DURATION_OLD = "lock_duration" // früher: Minuten als Text
         const val LOCK_DURATION_SEC = "lock_duration_sec"
         const val LOCK_ALLOWED_APPS = "lock_allowed_apps"
+        const val REPORT_ENABLED = "report_enabled"
+        const val REPORT_NUMBER = "report_number"
+        const val REPORT_NAME = "report_name"
+        const val REPORT_CONTACT = "report_contact"
+        const val REPORT_TEXT = "report_text"
+        const val REPORT_AUTOSEND = "report_autosend"
         const val DNS_ENABLED = "dns_enabled"
         const val DNS_UPSTREAM = "dns_upstream"
         const val LOCK_UNTIL = "lock_until"

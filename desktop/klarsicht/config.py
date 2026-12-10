@@ -52,6 +52,11 @@ class Settings:
     relapse_window_min: int = 60
     lock_duration_s: int = 3600  # 1 Sekunde … 24 Stunden
     lock_allowed_processes: list[str] = field(default_factory=list)  # z. B. "spotify.exe"
+    # Rückfall per WhatsApp melden
+    report_enabled: bool = False
+    report_number: str = ""
+    report_text: str = "Ich wurde heute rückfällig."
+    report_autosend: bool = True
     # Sonstiges
     autostart: bool = False
 
