@@ -1,19 +1,31 @@
 @echo off
-chcp 65001 >nul
 title Klarsicht
-cd /d "%~dp0"
+set "HERE=%~dp0"
+cd /d "%HERE%"
 
-rem --- Administratorrechte anfordern (für die Webseiten-Sperre) ---
+rem --- Administratorrechte anfordern (fuer die Webseiten-Sperre) ---
 net session >nul 2>&1
 if %errorlevel% neq 0 (
-    powershell -Command "Start-Process -FilePath '%~f0' -Verb RunAs"
+    powershell -NoProfile -Command "Start-Process -FilePath '%~f0' -WorkingDirectory '%HERE%' -Verb RunAs"
     exit /b
 )
 
-rem --- Schon eingerichtet? Dann direkt starten ---
-if exist ".venv\klarsicht-ok.txt" goto starten
+set "VENV=%HERE%.venv"
+set "VPY=%VENV%\Scripts\python.exe"
+set "VPYW=%VENV%\Scripts\pythonw.exe"
 
-rem --- Passende Python-Version suchen (das Erkennungsmodul gibt es für 3.11 bis 3.14) ---
+rem --- Schon eingerichtet? Dann direkt starten ---
+if exist "%VENV%\klarsicht-ok.txt" goto starten
+
+if not exist "%HERE%klarsicht\ui.py" (
+    echo Die Klarsicht-Dateien wurden nicht gefunden in:
+    echo %HERE%
+    echo Bitte die ZIP zuerst mit "Alle extrahieren" entpacken und die Datei im entpackten Ordner starten.
+    pause
+    exit /b 1
+)
+
+rem --- Passende Python-Version suchen (das Erkennungsmodul gibt es fuer 3.11 bis 3.14) ---
 set PY=
 for %%V in (3.14 3.13 3.12 3.11) do (
     if not defined PY (
@@ -29,8 +41,6 @@ py -3.14 -c "import sys" >nul 2>&1 && set PY=py -3.14
 if not defined PY (
     echo.
     echo Es wird Python 3.11, 3.12, 3.13 oder 3.14 benoetigt ^(64-Bit^).
-    echo Neuere Versionen wie 3.15 werden vom Erkennungsmodul noch nicht unterstuetzt.
-    echo.
     echo Bitte Python 3.14 installieren: https://www.python.org/downloads/release/python-31411/
     echo dort "Windows installer (64-bit)" waehlen und "Add python.exe to PATH" ankreuzen.
     echo Danach diese Datei erneut starten.
@@ -39,20 +49,23 @@ if not defined PY (
 )
 :gefunden
 echo Verwende %PY%
+echo Ordner: %HERE%
 
 rem --- Einmalige Einrichtung ---
 echo Ersteinrichtung, das dauert 1-3 Minuten ...
-if exist ".venv" rmdir /s /q ".venv"
-%PY% -m venv .venv || goto fehler
-".venv\Scripts\python.exe" -m pip install --upgrade pip >nul
-".venv\Scripts\python.exe" -m pip install -r requirements.txt || goto fehler
-if not exist "klarsicht\models\320n.onnx" (
-    ".venv\Scripts\python.exe" fetch_model.py || goto fehler
+if exist "%VENV%" rmdir /s /q "%VENV%"
+%PY% -m venv "%VENV%" || goto fehler
+"%VPY%" -m pip install --upgrade pip >nul
+"%VPY%" -m pip install "onnxruntime>=1.17" "numpy>=1.24" "mss>=9.0" "Pillow>=10.0" "psutil>=5.9" || goto fehler
+if not exist "%HERE%klarsicht\models\320n.onnx" (
+    "%VPY%" "%HERE%fetch_model.py" || goto fehler
 )
-echo ok > ".venv\klarsicht-ok.txt"
+echo ok > "%VENV%\klarsicht-ok.txt"
+echo Fertig eingerichtet.
 
 :starten
-start "" ".venv\Scripts\pythonw.exe" -m klarsicht
+cd /d "%HERE%"
+start "" "%VPYW%" -m klarsicht
 exit /b 0
 
 :fehler
