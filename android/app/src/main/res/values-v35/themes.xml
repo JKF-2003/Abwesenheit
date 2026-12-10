@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Android 15: Inhalte nicht unter Status- und Titelleiste zeichnen -->
+    <style name="Theme.Klarsicht" parent="Theme.Material3.Light">
+        <item name="colorPrimary">@color/ks_primary</item>
+        <item name="colorSecondary">@color/ks_primary</item>
+        <item name="android:windowBackground">@color/ks_bg</item>
+        <item name="android:windowOptOutEdgeToEdgeEnforcement">true</item>
+    </style>
+</resources>

@@ -144,16 +144,22 @@ class MainActivity : AppCompatActivity() {
         val week = System.currentTimeMillis() - 7L * 24 * 3600 * 1000
         val history = prefs.history
         val last = history.lastOrNull()
-        val cleanFor = if (last == null) "noch kein Vorfall" else {
-            val h = (System.currentTimeMillis() - last) / 3_600_000
-            if (h >= 48) "${h / 24} Tagen" else "$h Stunden"
+        val cleanFor = if (last == null) "bisher kein Vorfall" else {
+            val min = (System.currentTimeMillis() - last) / 60_000
+            when {
+                min < 1 -> "weniger als 1 Minute"
+                min < 60 -> "$min Minuten"
+                min < 48 * 60 -> "${min / 60} Std ${min % 60} Min"
+                else -> "${min / 1440} Tagen"
+            }
         }
         findViewById<TextView>(R.id.stats).text = buildString {
             append("📊 Statistik\n")
             append("Heute: ${history.count { it >= day }} · Letzte 7 Tage: ${history.count { it >= week }}\n")
             append("Ohne Vorfall seit: $cleanFor\n")
             append("Bis zur Sperre: ${prefs.windowLog.size} von ${prefs.relapseThreshold} Vorfällen " +
-                "(in ${prefs.relapseWindowMin} Min.)")
+                "(in ${LockDuration.format(prefs.relapseWindowMin * 60)})")
+            if (prefs.lockEnabled) append("\nSperrdauer: ${LockDuration.format(prefs.lockDurationSec)}")
         }
     }
 }
