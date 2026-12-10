@@ -1,0 +1,204 @@
+"""Betriebssystem-Funktionen. Vollständig unter Windows, Grundfunktionen unter Linux (X11)."""
+
+from __future__ import annotations
+
+import os
+import shutil
+import subprocess
+import sys
+import webbrowser
+from dataclasses import dataclass
+from pathlib import Path
+
+import psutil
+
+IS_WIN = sys.platform == "win32"
+BROWSERS = {
+    "chrome.exe", "msedge.exe", "firefox.exe", "brave.exe", "opera.exe", "vivaldi.exe",
+    "chrome", "chromium", "chromium-browser", "firefox", "firefox-esr", "brave", "brave-browser",
+    "opera", "vivaldi", "vivaldi-bin", "microsoft-edge",
+}
+
+
+@dataclass
+class Foreground:
+    pid: int
+    name: str
+    title: str
+    hwnd: int = 0
+
+
+def foreground() -> Foreground | None:
+    try:
+        if IS_WIN:
+            return _foreground_win()
+        if shutil.which("xdotool"):
+            return _foreground_x11()
+    except Exception:
+        pass
+    return None
+
+
+def _foreground_win() -> Foreground | None:
+    import ctypes
+    from ctypes import wintypes
+
+    user32 = ctypes.windll.user32
+    hwnd = user32.GetForegroundWindow()
+    if not hwnd:
+        return None
+    pid = wintypes.DWORD()
+    user32.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
+    length = user32.GetWindowTextLengthW(hwnd)
+    buf = ctypes.create_unicode_buffer(length + 1)
+    user32.GetWindowTextW(hwnd, buf, length + 1)
+    try:
+        name = psutil.Process(pid.value).name()
+    except psutil.Error:
+        name = ""
+    return Foreground(pid.value, name, buf.value, hwnd)
+
+
+def _foreground_x11() -> Foreground | None:
+    wid = subprocess.run(["xdotool", "getactivewindow"], capture_output=True, text=True, timeout=1).stdout.strip()
+    if not wid:
+        return None
+    pid = subprocess.run(["xdotool", "getwindowpid", wid], capture_output=True, text=True, timeout=1).stdout.strip()
+    title = subprocess.run(["xdotool", "getwindowname", wid], capture_output=True, text=True, timeout=1).stdout.strip()
+    try:
+        name = psutil.Process(int(pid)).name() if pid else ""
+    except (psutil.Error, ValueError):
+        name = ""
+    return Foreground(int(pid or 0), name, title, int(wid))
+
+
+def close_content(fg: Foreground) -> None:
+    """Browser: aktuellen Tab schließen (Strg+W). Andere Programme: Fenster minimieren."""
+    if fg is None:
+        return
+    is_browser = fg.name.lower() in BROWSERS
+    try:
+        if IS_WIN:
+            import ctypes
+
+            user32 = ctypes.windll.user32
+            if is_browser:
+                user32.SetForegroundWindow(fg.hwnd)
+                VK_CONTROL, VK_W, KEYUP = 0x11, 0x57, 0x0002
+                user32.keybd_event(VK_CONTROL, 0, 0, 0)
+                user32.keybd_event(VK_W, 0, 0, 0)
+                user32.keybd_event(VK_W, 0, KEYUP, 0)
+                user32.keybd_event(VK_CONTROL, 0, KEYUP, 0)
+            else:
+                user32.ShowWindow(fg.hwnd, 6)  # SW_MINIMIZE
+        elif shutil.which("xdotool"):
+            if is_browser:
+                subprocess.run(["xdotool", "key", "--window", str(fg.hwnd), "ctrl+w"], timeout=2)
+            else:
+                subprocess.run(["xdotool", "windowminimize", str(fg.hwnd)], timeout=2)
+    except Exception:
+        pass
+
+
+def kill(pid: int) -> None:
+    try:
+        psutil.Process(pid).kill()
+    except psutil.Error:
+        pass
+
+
+def running_process_names() -> list[str]:
+    names = set()
+    for p in psutil.process_iter(["name"]):
+        n = (p.info.get("name") or "").strip()
+        if n:
+            names.add(n)
+    return sorted(names, key=str.lower)
+
+
+def launch(target: str) -> bool:
+    target = target.strip()
+    if not target:
+        return False
+    try:
+        if target.startswith(("http://", "https://")):
+            webbrowser.open(target)
+        elif IS_WIN:
+            os.startfile(target)  # type: ignore[attr-defined]
+        else:
+            subprocess.Popen([target], start_new_session=True)
+        return True
+    except OSError:
+        return False
+
+
+def is_admin() -> bool:
+    try:
+        if IS_WIN:
+            import ctypes
+
+            return bool(ctypes.windll.shell32.IsUserAnAdmin())
+        return os.geteuid() == 0
+    except Exception:
+        return False
+
+
+def relaunch_as_admin() -> bool:
+    if not IS_WIN:
+        return False
+    import ctypes
+
+    exe, args = _self_command()
+    rc = ctypes.windll.shell32.ShellExecuteW(None, "runas", exe, args, None, 1)
+    return rc > 32
+
+
+def _self_command() -> tuple[str, str]:
+    if getattr(sys, "frozen", False):
+        return sys.executable, ""
+    pyw = Path(sys.executable).with_name("pythonw.exe")
+    return str(pyw if pyw.exists() else sys.executable), "-m klarsicht"
+
+
+def set_autostart(enabled: bool) -> tuple[bool, str]:
+    """Windows: Aufgabenplanung (mit Adminrechten) bzw. Registry-Autostart."""
+    if not IS_WIN:
+        return False, "Autostart wird hier nur unter Windows automatisch eingerichtet."
+    exe, args = _self_command()
+    cmd = f'"{exe}" {args}'.strip()
+    try:
+        if is_admin():
+            if enabled:
+                subprocess.run(
+                    ["schtasks", "/create", "/tn", "Klarsicht", "/tr", cmd, "/sc", "onlogon", "/rl", "highest", "/f"],
+                    capture_output=True, check=True, creationflags=0x08000000,
+                )
+            else:
+                subprocess.run(["schtasks", "/delete", "/tn", "Klarsicht", "/f"], capture_output=True,
+                               creationflags=0x08000000)
+            return True, "Autostart (mit Administratorrechten) " + ("eingerichtet" if enabled else "entfernt")
+        import winreg
+
+        key = winreg.OpenKey(winreg.HKEY_CURRENT_USER, r"Software\Microsoft\Windows\CurrentVersion\Run", 0,
+                             winreg.KEY_SET_VALUE)
+        if enabled:
+            winreg.SetValueEx(key, "Klarsicht", 0, winreg.REG_SZ, cmd)
+        else:
+            try:
+                winreg.DeleteValue(key, "Klarsicht")
+            except FileNotFoundError:
+                pass
+        winreg.CloseKey(key)
+        return True, "Autostart " + ("eingerichtet" if enabled else "entfernt")
+    except Exception as e:  # noqa: BLE001
+        return False, f"Autostart fehlgeschlagen: {e}"
+
+
+def virtual_screen() -> tuple[int, int, int, int] | None:
+    """Gesamtfläche aller Monitore (x, y, Breite, Höhe) – nur Windows."""
+    if not IS_WIN:
+        return None
+    import ctypes
+
+    m = ctypes.windll.user32.GetSystemMetrics
+    return m(76), m(77), m(78), m(79)

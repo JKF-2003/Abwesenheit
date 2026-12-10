@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Klarsicht</string>
+    <string name="settings_title">Einstellungen</string>
+    <string name="accessibility_description">Klarsicht prüft regelmäßig, was auf dem Bildschirm zu sehen ist, und erkennt Nacktheit sowie pornografische Apps und Webseiten. Die Analyse passiert ausschließlich auf deinem Handy – es werden keine Bilder gespeichert oder verschickt. Eingetippter Text wird nicht ausgewertet.</string>
+</resources>

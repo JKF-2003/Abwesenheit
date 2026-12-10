@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="ks_primary">#2E7D6B</color>
+    <color name="ks_dark">#12312A</color>
+    <color name="ks_bg">#F4F7F6</color>
+    <color name="ks_warn">#C0392B</color>
+
+    <style name="Theme.Klarsicht" parent="Theme.Material3.Light">
+        <item name="colorPrimary">@color/ks_primary</item>
+        <item name="colorSecondary">@color/ks_primary</item>
+        <item name="android:windowBackground">@color/ks_bg</item>
+    </style>
+</resources>

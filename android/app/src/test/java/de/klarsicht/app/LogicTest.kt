@@ -1,0 +1,131 @@
+package de.klarsicht.app
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class DomainBlocklistTest {
+    private val list = DomainBlocklist(listOf("pornhub.com", "xvideos.com", "onlyfans.com"), listOf("beispiel.de"))
+
+    @Test fun blocksDomainsAndSubdomains() {
+        assertTrue(list.isBlocked("pornhub.com"))
+        assertTrue(list.isBlocked("www.pornhub.com"))
+        assertTrue(list.isBlocked("https://de.pornhub.com/view_video.php?x=1"))
+        assertTrue(list.isBlocked("m.beispiel.de"))
+        assertTrue(list.isBlocked("irgendwas.xxx"))
+        assertTrue(list.isBlocked("free-porn-videos.net")) // Stichwort im Hostnamen
+    }
+
+    @Test fun allowsSearchWordsAndNormalSites() {
+        // Tippen/Suchen nach Wörtern bleibt erlaubt
+        assertFalse(list.isBlocked("porno"))
+        assertFalse(list.isBlocked("porno videos"))
+        assertFalse(list.isBlocked("google.com/search?q=porno"))
+        assertFalse(list.isBlocked("https://www.google.com/search?q=pornhub"))
+        assertFalse(list.isBlocked("wikipedia.org"))
+        assertFalse(list.isBlocked("sussex.ac.uk"))
+    }
+
+    @Test fun keywordsCanBeDisabled() {
+        val strict = DomainBlocklist(emptyList(), emptyList(), useKeywords = false)
+        assertFalse(strict.isBlocked("free-porn-videos.net"))
+    }
+
+    @Test fun normalizeHost() {
+        assertEquals("example.com", DomainBlocklist.normalizeHost("HTTPS://user@Example.com:8080/a"))
+        assertNull(DomainBlocklist.normalizeHost("zwei worte"))
+        assertNull(DomainBlocklist.normalizeHost("porno"))
+    }
+}
+
+class DetectionTest {
+    private fun scores(vararg pairs: Pair<String, Float>) = FloatArray(Detection.LABELS.size).also { a ->
+        for ((l, v) in pairs) a[Detection.LABELS.indexOf(l)] = v
+    }
+
+    @Test fun exposedIsBlocked() {
+        val v = Detection.evaluate(scores("FEMALE_BREAST_EXPOSED" to 0.7f), 0.5f, false)
+        assertTrue(v.hit)
+    }
+
+    @Test fun underwearOnlyWhenEnabled() {
+        val s = scores("FEMALE_GENITALIA_COVERED" to 0.8f)
+        assertFalse(Detection.evaluate(s, 0.5f, includeCovered = false).hit)
+        assertTrue(Detection.evaluate(s, 0.5f, includeCovered = true).hit)
+    }
+
+    @Test fun coveredBreastNeedsBareBelly() {
+        assertFalse(Detection.evaluate(scores("FEMALE_BREAST_COVERED" to 0.9f), 0.5f, true).hit)
+        assertTrue(Detection.evaluate(scores("FEMALE_BREAST_COVERED" to 0.9f, "BELLY_EXPOSED" to 0.6f), 0.5f, true).hit)
+    }
+
+    @Test fun shirtlessManIsFine() {
+        assertFalse(Detection.evaluate(scores("MALE_BREAST_EXPOSED" to 0.95f, "FACE_MALE" to 0.9f), 0.32f, true).hit)
+    }
+}
+
+class RelapseTest {
+    @Test fun locksAfterThreshold() {
+        val hour = 3_600_000L
+        var log = emptyList<Long>()
+        var d = Relapse.decide(log, 0, hour, 3); assertFalse(d.lock); log = d.log
+        d = Relapse.decide(log, 60_000, hour, 3); assertFalse(d.lock); log = d.log
+        d = Relapse.decide(log, 120_000, hour, 3); assertTrue(d.lock)
+        assertTrue(d.log.isEmpty())
+    }
+
+    @Test fun duplicatesWithin30sCountOnce() {
+        val d1 = Relapse.decide(emptyList(), 0, 3_600_000, 2)
+        val d2 = Relapse.decide(d1.log, 10_000, 3_600_000, 2)
+        assertFalse(d2.counted)
+        assertFalse(d2.lock)
+    }
+
+    @Test fun oldIncidentsExpire() {
+        val d = Relapse.decide(listOf(0L), 2 * 3_600_000L, 3_600_000L, 2)
+        assertFalse(d.lock)
+        assertEquals(1, d.log.size)
+    }
+}
+
+class DnsPacketTest {
+    private fun query(name: String): ByteArray {
+        val dns = mutableListOf<Byte>()
+        dns += listOf(0x12, 0x34, 0x01, 0x00, 0, 1, 0, 0, 0, 0, 0, 0).map { it.toByte() }
+        for (label in name.split('.')) { dns += label.length.toByte(); dns += label.toByteArray().toList() }
+        dns += listOf(0, 0, 1, 0, 1).map { it.toByte() }
+        val payload = dns.toByteArray()
+        val total = 28 + payload.size
+        val p = ByteArray(total)
+        p[0] = 0x45; p[2] = (total shr 8).toByte(); p[3] = total.toByte(); p[8] = 64; p[9] = 17
+        byteArrayOf(10, 111, 222.toByte(), 1).copyInto(p, 12)
+        byteArrayOf(10, 111, 222.toByte(), 2).copyInto(p, 16)
+        p[20] = (40000 shr 8).toByte(); p[21] = 40000.toByte(); p[23] = 53
+        p[24] = ((8 + payload.size) shr 8).toByte(); p[25] = (8 + payload.size).toByte()
+        payload.copyInto(p, 28)
+        return p
+    }
+
+    @Test fun parsesAndAnswers() {
+        val pkt = query("www.pornhub.com")
+        val q = DnsPacket.parse(pkt, pkt.size)!!
+        assertEquals("www.pornhub.com", q.name)
+        assertEquals(40000, q.srcPort)
+        val resp = DnsPacket.blockedResponse(q.dns)
+        assertEquals(0x12, resp[0].toInt() and 0xFF)
+        assertEquals(0x81, resp[2].toInt() and 0xFF)  // QR + RD
+        assertEquals(3, resp[3].toInt() and 0x0F)      // NXDOMAIN
+        val ip = DnsPacket.buildResponse(q, resp)
+        assertEquals(0, DnsPacket.checksum(ip, 0, 20))  // gültige IP-Prüfsumme
+        assertEquals(53, DnsPacket.u16(ip, 20))
+        assertEquals(40000, DnsPacket.u16(ip, 22))
+        assertEquals(2, ip[15].toInt() and 0xFF) // Absender = DNS-Adresse
+    }
+
+    @Test fun ignoresNonDns() {
+        val pkt = query("a.de"); pkt[23] = 80
+        assertNull(DnsPacket.parse(pkt, pkt.size))
+    }
+}

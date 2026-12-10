@@ -1,0 +1,489 @@
+"""Benutzeroberfläche (tkinter): Einstellungen, Hinweis-Overlay und Sperrbildschirm."""
+
+from __future__ import annotations
+
+import logging
+import os
+import queue
+import time
+import tkinter as tk
+from datetime import datetime
+from tkinter import messagebox, ttk
+
+from klarsicht import APP_NAME, __version__, relapse, system
+from klarsicht.blocklist import apply_hosts, load_base_domains, normalize_host
+from klarsicht.config import DEFAULT_MESSAGE, Store, config_dir
+from klarsicht.guard import Guard
+
+DARK = "#12312A"
+DARKER = "#0E2420"
+ACCENT = "#2E7D6B"
+LIGHT = "#A8D5C8"
+REDIRECT_MODES = {
+    "message": "Hinweis mit meiner Nachricht anzeigen",
+    "program": "Programm starten",
+    "url": "Webseite öffnen",
+    "none": "Nichts weiter (nur schließen)",
+}
+SENSITIVITY_TEXT = {1: "1 – nur eindeutige Fälle", 2: "2 – zurückhaltend", 3: "3 – ausgewogen (empfohlen)",
+                    4: "4 – streng", 5: "5 – sehr streng (mehr Fehlalarme)"}
+
+
+class Overlay:
+    """Bildschirmfüllendes, immer oben liegendes Fenster (über alle Monitore unter Windows)."""
+
+    def __init__(self, app: "App"):
+        self.app = app
+        self.win: tk.Toplevel | None = None
+        self.mode: str | None = None
+        self._after: str | None = None
+
+    @property
+    def visible(self) -> bool:
+        return self.win is not None and self.win.winfo_viewable()
+
+    def _create(self, bg: str) -> tk.Frame:
+        self.destroy()
+        win = tk.Toplevel(self.app.root)
+        win.configure(bg=bg)
+        win.overrideredirect(True)
+        vs = system.virtual_screen()
+        if vs:
+            x, y, w, h = vs
+        else:
+            x, y, w, h = 0, 0, win.winfo_screenwidth(), win.winfo_screenheight()
+        win.geometry(f"{w}x{h}{x:+d}{y:+d}")
+        win.attributes("-topmost", True)
+        win.protocol("WM_DELETE_WINDOW", lambda: None)  # Alt+F4 ignorieren
+        win.bind("<Alt-F4>", lambda e: "break")
+        self.win = win
+        frame = tk.Frame(win, bg=bg)
+        frame.place(relx=0.5, rely=0.5, anchor="center")
+        self.app.guard.overlay_visible.set()
+        return frame
+
+    def destroy(self):
+        if self._after:
+            try:
+                self.app.root.after_cancel(self._after)
+            except tk.TclError:
+                pass
+            self._after = None
+        if self.win is not None:
+            self.win.destroy()
+        self.win = None
+        self.mode = None
+        self.app.guard.overlay_visible.clear()
+
+    def hide(self):
+        if self.win is not None and self.mode == "lock":
+            self.win.withdraw()
+            self.app.guard.overlay_visible.clear()
+
+    def unhide(self):
+        if self.win is not None:
+            self.win.deiconify()
+            self.win.lift()
+            self.win.attributes("-topmost", True)
+            self.app.guard.overlay_visible.set()
+
+    @staticmethod
+    def _label(parent, text, size, bold=False, fg="white", bg=DARK, wrap=760):
+        return tk.Label(parent, text=text, fg=fg, bg=bg, wraplength=wrap, justify="center",
+                        font=("Segoe UI", size, "bold" if bold else "normal"))
+
+    # ------------------------------------------------------------------- Hinweis
+    def show_message(self, reason: str):
+        s, st = self.app.store.settings, self.app.store.state
+        f = self._create(DARK)
+        self.mode = "message"
+        self._label(f, "🛡", 48).pack()
+        self._label(f, "Klarsicht hat blockiert", 26, True).pack(pady=(4, 0))
+        self._label(f, reason, 12, fg=LIGHT).pack(pady=(0, 18))
+        self._label(f, s.redirect_message or DEFAULT_MESSAGE, 16).pack(pady=10)
+        today = self.app.count_today()
+        left = max(0, s.relapse_threshold - len(st.window_log))
+        info = f"Heute: {today} Vorfall/Vorfälle"
+        if s.lock_enabled:
+            info += f" · noch {left} bis zur Sperre ({s.lock_duration_min} Min.)"
+        self._label(f, info, 11, fg=LIGHT).pack(pady=(10, 20))
+        btn = tk.Button(f, text="Weiter (5)", state="disabled", font=("Segoe UI", 13), width=22,
+                        command=self.destroy, relief="flat", bg="white", fg=DARK)
+        btn.pack()
+        remaining = [5]
+
+        def tick():
+            remaining[0] -= 1
+            if remaining[0] <= 0:
+                btn.configure(text="Weiter", state="normal")
+                self._after = None
+            else:
+                btn.configure(text=f"Weiter ({remaining[0]})")
+                self._after = self.app.root.after(1000, tick)
+
+        self._after = self.app.root.after(1000, tick)
+
+    # ------------------------------------------------------------------- Sperre
+    def show_lock(self):
+        if self.mode == "lock" and self.win is not None:
+            self.unhide()
+            return
+        s = self.app.store.settings
+        f = self._create(DARKER)
+        self.mode = "lock"
+        self._label(f, "🔒", 48, bg=DARKER).pack()
+        self._label(f, "Computer gesperrt", 28, True, bg=DARKER).pack()
+        countdown = self._label(f, "", 44, True, bg=DARKER)
+        countdown.pack(pady=8)
+        self._label(f, "Zu viele Vorfälle in kurzer Zeit. Nutze die Pause bewusst – die Sperre endet automatisch.",
+                    13, fg=LIGHT, bg=DARKER).pack(pady=(0, 16))
+        launchable = [p for p in s.lock_allowed_processes if os.sep in p or "/" in p]
+        if s.lock_allowed_processes:
+            names = ", ".join(os.path.basename(p) for p in s.lock_allowed_processes)
+            self._label(f, f"Erlaubt: {names}", 11, fg=LIGHT, bg=DARKER).pack(pady=(0, 6))
+        for path in launchable:
+            tk.Button(f, text=f"▶ {os.path.basename(path)} öffnen", font=("Segoe UI", 12), width=32, relief="flat",
+                      bg="white", fg=DARK, command=lambda p=path: self._open_allowed(p)).pack(pady=4)
+
+        def tick():
+            rest = self.app.store.state.lock_until - time.time()
+            if rest <= 0:
+                self.destroy()
+                self.app.refresh()
+                return
+            countdown.configure(text=relapse.format_remaining(rest))
+            self._after = self.app.root.after(1000, tick)
+
+        tick()
+
+    def _open_allowed(self, path: str):
+        self.hide()
+        system.launch(path)
+
+
+class App:
+    def __init__(self):
+        self.store = Store()
+        self.events: queue.Queue = queue.Queue()
+        self.root = tk.Tk()
+        self.root.title(f"{APP_NAME} {__version__}")
+        self.root.geometry("760x620")
+        self.root.minsize(680, 560)
+        self.root.protocol("WM_DELETE_WINDOW", self.on_close)
+        self.guard = Guard(self.store, self.events)
+        self.overlay = Overlay(self)
+        self.vars: dict[str, tk.Variable] = {}
+        self._build()
+        self._load_into_form()
+        self.guard.start()
+        self.apply_system_settings(initial=True)
+        self.root.after(200, self.poll)
+        self.root.after(1000, self.periodic)
+
+    # ------------------------------------------------------------------- Aufbau
+    def _build(self):
+        style = ttk.Style(self.root)
+        try:
+            style.theme_use("vista" if system.IS_WIN else "clam")
+        except tk.TclError:
+            pass
+        head = tk.Frame(self.root, bg=DARK)
+        head.pack(fill="x")
+        tk.Label(head, text=APP_NAME, bg=DARK, fg="white", font=("Segoe UI", 20, "bold")).pack(
+            anchor="w", padx=16, pady=(12, 0))
+        tk.Label(head, text="Dein Schutz vor pornografischen Inhalten", bg=DARK, fg=LIGHT,
+                 font=("Segoe UI", 11)).pack(anchor="w", padx=16, pady=(0, 12))
+
+        self.nb = ttk.Notebook(self.root)
+        self.nb.pack(fill="both", expand=True, padx=10, pady=10)
+        self._tab_status()
+        self._tab_detection()
+        self._tab_sites()
+        self._tab_reaction()
+        self._tab_lock()
+
+        bar = ttk.Frame(self.root)
+        bar.pack(fill="x", padx=10, pady=(0, 10))
+        self.save_btn = ttk.Button(bar, text="Speichern", command=self.save)
+        self.save_btn.pack(side="right")
+        self.msg = ttk.Label(bar, text="")
+        self.msg.pack(side="left")
+
+    def _tab(self, title):
+        frame = ttk.Frame(self.nb, padding=14)
+        self.nb.add(frame, text=title)
+        return frame
+
+    def _var(self, key, kind=tk.StringVar):
+        v = kind()
+        self.vars[key] = v
+        return v
+
+    def _check(self, parent, key, text):
+        ttk.Checkbutton(parent, text=text, variable=self._var(key, tk.BooleanVar)).pack(anchor="w", pady=3)
+
+    def _textbox(self, parent, key, height=6):
+        t = tk.Text(parent, height=height, width=60, font=("Consolas", 10))
+        t.pack(fill="x", pady=(2, 8))
+        setattr(self, f"txt_{key}", t)
+        return t
+
+    def _tab_status(self):
+        f = self._tab("Übersicht")
+        self.status_label = ttk.Label(f, text="", font=("Segoe UI", 11), justify="left")
+        self.status_label.pack(anchor="w")
+        ttk.Separator(f).pack(fill="x", pady=10)
+        self.stats_label = ttk.Label(f, text="", font=("Segoe UI", 11), justify="left")
+        self.stats_label.pack(anchor="w")
+        ttk.Separator(f).pack(fill="x", pady=10)
+        row = ttk.Frame(f)
+        row.pack(anchor="w")
+        if system.IS_WIN and not system.is_admin():
+            ttk.Button(row, text="Als Administrator neu starten", command=self.relaunch_admin).pack(side="left")
+        ttk.Button(row, text="Einstellungsordner öffnen",
+                   command=lambda: system.launch(str(config_dir()))).pack(side="left", padx=6)
+        self._check(f, "autostart", "Beim Anmelden automatisch starten")
+
+    def _tab_detection(self):
+        f = self._tab("Erkennung")
+        self._check(f, "scan_enabled", "Bildschirm regelmäßig auf Nacktheit prüfen (lokal, nichts wird gespeichert)")
+        ttk.Label(f, text="Empfindlichkeit der Erkennung:").pack(anchor="w", pady=(10, 0))
+        sens = self._var("sensitivity", tk.IntVar)
+        self.sens_text = ttk.Label(f, text="")
+        scale = ttk.Scale(f, from_=1, to=5, orient="horizontal", length=320,
+                          command=lambda v: (sens.set(round(float(v))), self._update_sens()))
+        scale.pack(anchor="w")
+        self.sens_scale = scale
+        self.sens_text.pack(anchor="w")
+        self._check(f, "block_covered", "Unterwäsche und Bademode ebenfalls blockieren (Standard: aus)")
+        ttk.Label(f, text="Scan-Intervall in Sekunden:").pack(anchor="w", pady=(10, 0))
+        ttk.Spinbox(f, from_=0.5, to=10, increment=0.5, width=6,
+                    textvariable=self._var("scan_interval_s", tk.DoubleVar)).pack(anchor="w")
+        ttk.Label(f, text="Programme, die nicht gescannt werden (Prozessname, einer pro Zeile):").pack(
+            anchor="w", pady=(10, 0))
+        self._textbox(f, "scan_exempt_processes", 4)
+
+    def _update_sens(self):
+        self.sens_text.configure(text=SENSITIVITY_TEXT.get(self.vars["sensitivity"].get(), ""))
+
+    def _tab_sites(self):
+        f = self._tab("Apps & Webseiten")
+        self._check(f, "hosts_blocking", "Pornoseiten systemweit über die hosts-Datei sperren (Administratorrechte)")
+        self._check(f, "keyword_domains", "Verdächtige Adressen (z. B. mit „porn“, „hentai“) sperren – Suchbegriffe "
+                                          "bleiben erlaubt")
+        ttk.Label(f, text="Eigene gesperrte Webseiten (eine Domain pro Zeile):").pack(anchor="w", pady=(8, 0))
+        self._textbox(f, "custom_domains", 5)
+        ttk.Label(f, text="Gesperrte Programme (Prozessname, z. B. „app.exe“, einer pro Zeile):").pack(anchor="w")
+        self._textbox(f, "blocked_processes", 4)
+        ttk.Button(f, text="Laufende Programme anzeigen", command=self.show_processes).pack(anchor="w")
+
+    def _tab_reaction(self):
+        f = self._tab("Reaktion")
+        self._check(f, "close_tab", "Inhalt sofort schließen (Browser-Tab schließen bzw. Fenster minimieren)")
+        ttk.Label(f, text="Danach:").pack(anchor="w", pady=(10, 0))
+        mode = self._var("redirect_mode")
+        for key, text in REDIRECT_MODES.items():
+            ttk.Radiobutton(f, text=text, value=key, variable=mode).pack(anchor="w")
+        ttk.Label(f, text="Programmpfad oder Webseite (für „Programm starten“ / „Webseite öffnen“):").pack(
+            anchor="w", pady=(10, 0))
+        ttk.Entry(f, textvariable=self._var("redirect_target"), width=70).pack(anchor="w")
+        ttk.Label(f, text="Meine Nachricht:").pack(anchor="w", pady=(10, 0))
+        self._textbox(f, "redirect_message", 5)
+
+    def _tab_lock(self):
+        f = self._tab("Sperre")
+        self._check(f, "lock_enabled", "Computer bei zu vielen Vorfällen sperren")
+        grid = ttk.Frame(f)
+        grid.pack(anchor="w", pady=8)
+        ttk.Label(grid, text="Sperr-Empfindlichkeit: sperren nach").grid(row=0, column=0, sticky="w")
+        ttk.Spinbox(grid, from_=1, to=20, width=5, textvariable=self._var("relapse_threshold", tk.IntVar)).grid(
+            row=0, column=1, padx=6)
+        ttk.Label(grid, text="Vorfällen").grid(row=0, column=2, sticky="w")
+        ttk.Label(grid, text="innerhalb von (Minuten)").grid(row=1, column=0, sticky="w", pady=4)
+        ttk.Spinbox(grid, from_=5, to=1440, increment=5, width=5,
+                    textvariable=self._var("relapse_window_min", tk.IntVar)).grid(row=1, column=1, padx=6)
+        ttk.Label(grid, text="Dauer der Sperre (Minuten)").grid(row=2, column=0, sticky="w")
+        ttk.Spinbox(grid, from_=5, to=1440, increment=5, width=5,
+                    textvariable=self._var("lock_duration_min", tk.IntVar)).grid(row=2, column=1, padx=6)
+        ttk.Label(f, text="Während der Sperre erlaubte Programme – Prozessname („spotify.exe“) oder vollständiger "
+                          "Pfad (dann gibt es einen Start-Knopf auf dem Sperrbildschirm):", wraplength=680).pack(
+            anchor="w", pady=(10, 0))
+        self._textbox(f, "lock_allowed_processes", 5)
+
+    # ------------------------------------------------------------------- Formular
+    LIST_KEYS = ("custom_domains", "blocked_processes", "scan_exempt_processes", "lock_allowed_processes")
+
+    def _load_into_form(self):
+        s = self.store.settings
+        for key, var in self.vars.items():
+            var.set(getattr(s, key))
+        self.sens_scale.set(s.sensitivity)
+        self._update_sens()
+        for key in self.LIST_KEYS:
+            t: tk.Text = getattr(self, f"txt_{key}")
+            t.delete("1.0", "end")
+            t.insert("1.0", "\n".join(getattr(s, key)))
+        t = self.txt_redirect_message
+        t.delete("1.0", "end")
+        t.insert("1.0", s.redirect_message)
+
+    def save(self):
+        if relapse.is_locked(self.store):
+            messagebox.showinfo(APP_NAME, "Während der Sperre lassen sich die Einstellungen nicht ändern.")
+            return
+        s = self.store.settings
+        try:
+            for key, var in self.vars.items():
+                setattr(s, key, var.get())
+        except tk.TclError:
+            messagebox.showerror(APP_NAME, "Bitte nur gültige Zahlen eingeben.")
+            return
+        s.sensitivity = max(1, min(5, int(s.sensitivity)))
+        s.relapse_threshold = max(1, int(s.relapse_threshold))
+        s.scan_interval_s = max(0.5, float(s.scan_interval_s))
+        for key in self.LIST_KEYS:
+            text = getattr(self, f"txt_{key}").get("1.0", "end")
+            items = [x.strip() for x in text.replace(",", "\n").splitlines() if x.strip()]
+            if key == "custom_domains":
+                items = [h for h in (normalize_host(x) for x in items) if h]
+            setattr(s, key, items)
+        s.redirect_message = self.txt_redirect_message.get("1.0", "end").strip() or DEFAULT_MESSAGE
+        self.store.save_settings()
+        self.apply_system_settings()
+        self._load_into_form()
+
+    def apply_system_settings(self, initial=False):
+        s = self.store.settings
+        notes = []
+        if s.hosts_blocking or not initial:
+            ok, text = apply_hosts(load_base_domains() + s.custom_domains, s.hosts_blocking)
+            if s.hosts_blocking or ok:
+                notes.append(text)
+        if not initial:
+            ok, text = system.set_autostart(s.autostart)
+            if s.autostart or ok:
+                notes.append(text)
+            notes.insert(0, "Gespeichert.")
+        self.msg.configure(text="  ".join(notes))
+        self.refresh()
+
+    # ------------------------------------------------------------------- Laufzeit
+    def count_today(self) -> int:
+        start = datetime.now().replace(hour=0, minute=0, second=0, microsecond=0).timestamp()
+        return sum(1 for t in self.store.state.history if t >= start)
+
+    def refresh(self):
+        s, st = self.store.settings, self.store.state
+        locked = relapse.is_locked(self.store)
+        lines = []
+        if self.guard.detector_error:
+            lines.append(f"⚠ Bilderkennung nicht verfügbar: {self.guard.detector_error}")
+        else:
+            lines.append("✅ Bildschirm-Erkennung " + ("aktiv" if s.scan_enabled else "ausgeschaltet"))
+        if s.hosts_blocking:
+            lines.append("✅ Webseiten-Sperre aktiv" if system.is_admin()
+                         else "⚠ Webseiten-Sperre braucht Administratorrechte")
+        if locked:
+            lines.append(f"🔒 Gesperrt bis {datetime.fromtimestamp(st.lock_until):%H:%M} – Einstellungen sind gesperrt")
+        self.status_label.configure(text="\n".join(lines))
+
+        week = time.time() - 7 * 24 * 3600
+        last = st.history[-1] if st.history else None
+        if last is None:
+            clean = "bisher kein Vorfall"
+        else:
+            hours = int((time.time() - last) // 3600)
+            clean = f"{hours // 24} Tagen" if hours >= 48 else f"{hours} Stunden"
+        self.stats_label.configure(text=(
+            f"📊 Heute: {self.count_today()} · Letzte 7 Tage: {sum(1 for t in st.history if t >= week)}\n"
+            f"Ohne Vorfall seit: {clean}\n"
+            f"Bis zur Sperre: {len(st.window_log)} von {s.relapse_threshold} Vorfällen "
+            f"(in {s.relapse_window_min} Min.)"))
+        self.save_btn.configure(state="disabled" if locked else "normal")
+
+    def periodic(self):
+        self.refresh()
+        self.root.after(5000, self.periodic)
+
+    def poll(self):
+        try:
+            while True:
+                ev = self.events.get_nowait()
+                if ev[0] == "incident":
+                    _, reason, lock_started = ev
+                    self.on_incident(reason, lock_started)
+                elif ev[0] == "lock":
+                    allowed = ev[1]
+                    if allowed is None:  # eigenes Fenster im Vordergrund
+                        if self.overlay.mode != "lock":
+                            self.overlay.show_lock()
+                    elif allowed:
+                        if self.overlay.mode == "lock":
+                            self.overlay.hide()
+                    else:
+                        self.overlay.show_lock()
+        except queue.Empty:
+            pass
+        if self.overlay.mode == "lock" and not relapse.is_locked(self.store):
+            self.overlay.destroy()
+        self.root.after(200, self.poll)
+
+    def on_incident(self, reason: str, lock_started: bool):
+        s = self.store.settings
+        self.refresh()
+        if lock_started or relapse.is_locked(self.store):
+            self.overlay.show_lock()
+            return
+        if s.redirect_mode == "message":
+            self.overlay.show_message(reason)
+        elif s.redirect_mode in ("program", "url"):
+            if not system.launch(s.redirect_target):
+                self.overlay.show_message(reason)
+
+    def show_processes(self):
+        win = tk.Toplevel(self.root)
+        win.title("Laufende Programme")
+        win.geometry("360x460")
+        ttk.Label(win, text="Doppelklick übernimmt den Namen in „Gesperrte Programme“.").pack(pady=6)
+        lb = tk.Listbox(win)
+        lb.pack(fill="both", expand=True, padx=8, pady=8)
+        for n in system.running_process_names():
+            lb.insert("end", n)
+
+        def pick(_):
+            sel = lb.get(lb.curselection()[0])
+            self.txt_blocked_processes.insert("end", ("\n" if self.txt_blocked_processes.get("1.0", "end").strip()
+                                                      else "") + sel)
+
+        lb.bind("<Double-Button-1>", pick)
+
+    def relaunch_admin(self):
+        if system.relaunch_as_admin():
+            self.quit(force=True)
+
+    def on_close(self):
+        # Fenster schließen = im Hintergrund weiterlaufen
+        if messagebox.askyesno(APP_NAME, "Klarsicht im Hintergrund weiterlaufen lassen?\n\n"
+                                         "„Nein“ beendet den Schutz vollständig."):
+            self.root.iconify()
+        else:
+            self.quit()
+
+    def quit(self, force=False):
+        if not force and relapse.is_locked(self.store):
+            messagebox.showinfo(APP_NAME, "Während der Sperre kann Klarsicht nicht beendet werden.")
+            return
+        self.guard.stop()
+        self.root.destroy()
+
+    def run(self):
+        self.root.mainloop()
+
+
+def main():
+    logging.basicConfig(
+        level=logging.INFO,
+        format="%(asctime)s %(levelname)s %(message)s",
+        handlers=[logging.FileHandler(config_dir() / "klarsicht.log", encoding="utf-8")],
+    )
+    App().run()

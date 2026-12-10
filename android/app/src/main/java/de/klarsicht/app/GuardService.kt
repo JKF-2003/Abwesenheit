@@ -1,0 +1,306 @@
+package de.klarsicht.app
+
+import android.accessibilityservice.AccessibilityService
+import android.content.Intent
+import android.graphics.Bitmap
+import android.os.Handler
+import android.os.Looper
+import android.os.PowerManager
+import android.telecom.TelecomManager
+import android.util.Log
+import android.view.Display
+import android.view.accessibility.AccessibilityEvent
+import android.view.inputmethod.InputMethodManager
+import java.util.concurrent.Executors
+
+/**
+ * Herzstück der App (Bedienungshilfe-Dienst):
+ *  1. erkennt, welche App im Vordergrund ist (gesperrte Apps, Sperrmodus)
+ *  2. liest die Adresszeile bekannter Browser (nur die geladene Seite, nie Eingaben)
+ *  3. macht regelmäßig einen Screenshot und prüft ihn lokal auf Nacktheit
+ *  4. reagiert auf Vorfälle (Umleiten / Hinweis / Sperre)
+ */
+class GuardService : AccessibilityService() {
+
+    companion object {
+        private const val TAG = "Klarsicht"
+        @Volatile var instance: GuardService? = null
+            private set
+
+        /** Bekannte Browser → View-IDs ihrer Adresszeile. */
+        private val URL_BAR_IDS: Map<String, List<String>> = buildMap {
+            for (p in listOf(
+                "com.android.chrome", "com.chrome.beta", "com.chrome.dev", "com.chrome.canary",
+                "com.brave.browser", "com.microsoft.emmx", "com.vivaldi.browser",
+                "com.kiwibrowser.browser", "org.chromium.chrome", "com.ecosia.android",
+            )) put(p, listOf("$p:id/url_bar"))
+            for (p in listOf("org.mozilla.firefox", "org.mozilla.firefox_beta", "org.mozilla.fenix")) {
+                put(p, listOf("$p:id/mozac_browser_toolbar_url_view"))
+            }
+            for (p in listOf("org.mozilla.focus", "org.mozilla.klar")) {
+                put(p, listOf("$p:id/display_url", "$p:id/mozac_browser_toolbar_url_view"))
+            }
+            for (p in listOf("com.sec.android.app.sbrowser", "com.sec.android.app.sbrowser.beta")) {
+                put(p, listOf("$p:id/location_bar_edit_text", "$p:id/custom_tab_toolbar_url_bar_text"))
+            }
+            put("com.opera.browser", listOf("com.opera.browser:id/url_field"))
+            put("com.opera.mini.native", listOf("com.opera.mini.native:id/url_field"))
+            put("com.opera.gx", listOf("com.opera.gx:id/addressbarEdit"))
+            put("com.duckduckgo.mobile.android", listOf("com.duckduckgo.mobile.android:id/omnibarTextInput"))
+            put("com.mi.globalbrowser", listOf("com.mi.globalbrowser:id/url"))
+            put("com.android.browser", listOf("com.android.browser:id/url"))
+            put("com.UCMobile.intl", listOf("com.UCMobile.intl:id/address_bar_text"))
+        }
+    }
+
+    private lateinit var prefs: Prefs
+    private lateinit var overlay: OverlayController
+    private val main = Handler(Looper.getMainLooper())
+    private val worker = Executors.newSingleThreadExecutor()
+    private var detector: NudityDetector? = null
+    private var blocklist: DomainBlocklist? = null
+
+    @Volatile private var scanning = false
+    @Volatile var foregroundPkg: String = ""
+        private set
+    private var lastUrlCheck = 0L
+    private var lastHandledAt = 0L
+    /** Kurze Schonfrist, während eine erlaubte App startet (sonst flackert die Sperre). */
+    @Volatile private var graceUntil = 0L
+    private var ignoredPkgs: Set<String> = emptySet()
+
+    private val prefListener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+        if (key == Prefs.CUSTOM_DOMAINS || key == Prefs.KEYWORD_DOMAINS) blocklist = null
+    }
+
+    private val scanLoop = object : Runnable {
+        override fun run() {
+            try { scanScreen() } catch (t: Throwable) { Log.w(TAG, "Scan-Fehler", t) }
+            main.postDelayed(this, prefs.scanIntervalMs.coerceAtLeast(700))
+        }
+    }
+
+    private val lockLoop = object : Runnable {
+        override fun run() {
+            enforceLock(currentPackage() ?: foregroundPkg)
+            main.postDelayed(this, 1000)
+        }
+    }
+
+    // ---------------------------------------------------------------- Lebenszyklus
+
+    override fun onServiceConnected() {
+        instance = this
+        prefs = Prefs(this)
+        prefs.sp.registerOnSharedPreferenceChangeListener(prefListener)
+        overlay = OverlayController(this)
+        refreshIgnoredPackages()
+        main.postDelayed(scanLoop, 2000)
+        main.post(lockLoop)
+        Log.i(TAG, "Schutz aktiv")
+    }
+
+    override fun onInterrupt() {}
+
+    override fun onDestroy() {
+        instance = null
+        main.removeCallbacksAndMessages(null)
+        if (::prefs.isInitialized) prefs.sp.unregisterOnSharedPreferenceChangeListener(prefListener)
+        if (::overlay.isInitialized) overlay.hide()
+        worker.execute { detector?.close(); detector = null }
+        worker.shutdown()
+        super.onDestroy()
+    }
+
+    private fun refreshIgnoredPackages() {
+        val imes = try {
+            getSystemService(InputMethodManager::class.java).enabledInputMethodList.map { it.packageName }
+        } catch (_: Throwable) { emptyList() }
+        ignoredPkgs = (imes + listOf("com.android.systemui")).toSet()
+    }
+
+    // ---------------------------------------------------------------- Ereignisse
+
+    override fun onAccessibilityEvent(event: AccessibilityEvent) {
+        val pkg = event.packageName?.toString() ?: return
+        when (event.eventType) {
+            AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED -> {
+                if (pkg in ignoredPkgs) return
+                if (pkg == packageName && overlay.isShowing) return // eigenes Overlay
+                foregroundPkg = pkg
+                if (enforceLock(pkg)) return
+                checkBlockedApp(pkg)
+                if (pkg in URL_BAR_IDS) checkBrowserUrl(pkg)
+            }
+            AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED -> {
+                if (pkg in URL_BAR_IDS) {
+                    val now = System.currentTimeMillis()
+                    if (now - lastUrlCheck > 600) {
+                        lastUrlCheck = now
+                        checkBrowserUrl(pkg)
+                    }
+                }
+            }
+        }
+    }
+
+    private fun currentPackage(): String? = try {
+        rootInActiveWindow?.packageName?.toString()?.takeIf { it !in ignoredPkgs }
+    } catch (_: Throwable) { null }
+
+    // ---------------------------------------------------------------- Sperrmodus
+
+    fun alwaysAllowedDuringLock(): Set<String> {
+        val set = mutableSetOf(
+            packageName, "com.android.systemui", "com.android.phone", "com.android.server.telecom",
+            "com.android.emergency", "com.google.android.dialer", "com.samsung.android.dialer",
+            "com.android.dialer",
+        )
+        try {
+            getSystemService(TelecomManager::class.java)?.defaultDialerPackage?.let { set += it }
+        } catch (_: Throwable) {}
+        return set + ignoredPkgs
+    }
+
+    /** @return true, wenn die App wegen der Sperre verdeckt wird. */
+    private fun enforceLock(pkg: String): Boolean {
+        if (!::prefs.isInitialized) return false
+        if (!Relapse.isLocked(prefs)) {
+            if (overlay.mode == OverlayController.Mode.LOCK) overlay.hide()
+            return false
+        }
+        val allowed = pkg in prefs.lockAllowedApps || pkg in alwaysAllowedDuringLock()
+        if (allowed && pkg != packageName) {
+            if (overlay.mode == OverlayController.Mode.LOCK) overlay.hide()
+            return false
+        }
+        if (pkg == packageName && overlay.mode != OverlayController.Mode.LOCK) return false
+        if (System.currentTimeMillis() < graceUntil) return false
+        if (overlay.mode != OverlayController.Mode.LOCK) overlay.showLock()
+        return true
+    }
+
+    // ---------------------------------------------------------------- Apps & Webseiten
+
+    private fun checkBlockedApp(pkg: String) {
+        if (pkg == packageName) return
+        val byKeyword = DomainBlocklist.HOST_KEYWORDS.any { pkg.lowercase().contains(it) }
+        if (pkg in prefs.blockedApps || byKeyword) {
+            onIncident("Gesperrte App geöffnet", pkg)
+        }
+    }
+
+    private fun blocklist(): DomainBlocklist =
+        blocklist ?: DomainBlocklist.fromPrefs(this, prefs).also { blocklist = it }
+
+    private fun checkBrowserUrl(pkg: String) {
+        if (!prefs.urlCheckEnabled) return
+        val root = try { rootInActiveWindow } catch (_: Throwable) { null } ?: return
+        if (root.packageName?.toString() != pkg) return
+        for (id in URL_BAR_IDS[pkg].orEmpty()) {
+            val nodes = try { root.findAccessibilityNodeInfosByViewId(id) } catch (_: Throwable) { null } ?: continue
+            for (node in nodes) {
+                // Tippt der Nutzer gerade in der Adresszeile? Dann NICHT prüfen –
+                // Wörter schreiben bleibt erlaubt, nur das Aufrufen einer Seite nicht.
+                if (node.isFocused) continue
+                val text = node.text?.toString() ?: continue
+                val host = DomainBlocklist.normalizeHost(text) ?: continue
+                if (blocklist().isBlocked(host)) {
+                    onIncident("Gesperrte Webseite: $host", pkg)
+                    return
+                }
+            }
+        }
+    }
+
+    // ---------------------------------------------------------------- Bildschirm-Scan
+
+    private fun scanScreen() {
+        if (!prefs.scanEnabled || scanning || overlay.isShowing) return
+        val pm = getSystemService(PowerManager::class.java)
+        if (!pm.isInteractive) return
+        val pkg = currentPackage() ?: foregroundPkg
+        if (pkg == packageName || pkg in prefs.scanExemptApps) return
+
+        scanning = true
+        val threshold = prefs.threshold
+        val covered = prefs.blockCovered
+        takeScreenshot(Display.DEFAULT_DISPLAY, worker, object : TakeScreenshotCallback {
+            override fun onSuccess(result: ScreenshotResult) {
+                try {
+                    val buffer = result.hardwareBuffer
+                    val hw = Bitmap.wrapHardwareBuffer(buffer, result.colorSpace)
+                    val bmp = hw?.copy(Bitmap.Config.ARGB_8888, false)
+                    hw?.recycle()
+                    buffer.close()
+                    if (bmp != null) {
+                        val det = detector ?: NudityDetector(this@GuardService).also { detector = it }
+                        val verdict = det.analyze(bmp, threshold, covered)
+                        bmp.recycle()
+                        if (verdict.hit) {
+                            Log.i(TAG, "Treffer ${verdict.label} %.2f".format(verdict.score))
+                            main.post { onIncident(Detection.describe(verdict.label) + " erkannt", pkg) }
+                        }
+                    }
+                } catch (t: Throwable) {
+                    Log.w(TAG, "Analyse fehlgeschlagen", t)
+                } finally {
+                    scanning = false
+                }
+            }
+
+            override fun onFailure(errorCode: Int) {
+                // z. B. geschützte Fenster (FLAG_SECURE) oder zu kurzes Intervall
+                scanning = false
+            }
+        })
+    }
+
+    // ---------------------------------------------------------------- Reaktion
+
+    private fun onIncident(reason: String, pkg: String) {
+        val now = System.currentTimeMillis()
+        if (now - lastHandledAt < 1500) return // Ereignis-Flut entprellen
+        lastHandledAt = now
+
+        val lockStarted = Relapse.register(prefs, reason, now)
+
+        // Inhalt sofort verlassen: zurück (z. B. vorherige Seite im Browser), dann Startbildschirm
+        performGlobalAction(GLOBAL_ACTION_BACK)
+        main.postDelayed({
+            performGlobalAction(GLOBAL_ACTION_HOME)
+            if (lockStarted || Relapse.isLocked(prefs)) {
+                overlay.showLock()
+                return@postDelayed
+            }
+            when (prefs.redirectMode) {
+                "app" -> if (!launchApp(prefs.redirectApp)) overlay.showMessage(reason)
+                "home" -> Unit
+                else -> overlay.showMessage(reason)
+            }
+        }, 250)
+        Log.i(TAG, "Vorfall: $reason ($pkg), Sperre: $lockStarted")
+    }
+
+    fun launchApp(pkg: String): Boolean {
+        if (pkg.isBlank()) return false
+        val intent = packageManager.getLaunchIntentForPackage(pkg) ?: return false
+        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)
+        if (Relapse.isLocked(prefs) && (pkg in prefs.lockAllowedApps)) {
+            graceUntil = System.currentTimeMillis() + 2500
+        }
+        main.postDelayed({
+            try { startActivity(intent) } catch (t: Throwable) { Log.w(TAG, "Start fehlgeschlagen: $pkg", t) }
+        }, 350)
+        return true
+    }
+
+    fun openDialer() {
+        graceUntil = System.currentTimeMillis() + 2500
+        try {
+            startActivity(Intent(Intent.ACTION_DIAL).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        } catch (t: Throwable) { Log.w(TAG, "Telefon-App nicht gefunden", t) }
+    }
+
+    val settings: Prefs get() = prefs
+}

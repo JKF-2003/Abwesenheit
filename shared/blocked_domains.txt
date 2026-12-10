@@ -1,0 +1,128 @@
+# Klarsicht – gemeinsame Sperrliste (Android + PC)
+# Eine Domain pro Zeile. Subdomains werden automatisch mitgesperrt
+# (z. B. sperrt "example.com" auch "www.example.com" und "de.example.com").
+# Zeilen mit # sind Kommentare.
+#
+# Hinweis: Diese Liste ist bewusst nur ein Grundstock der bekanntesten Seiten.
+# Auf Android blockiert zusätzlich der DNS-Filter (Cloudflare for Families o. Ä.)
+# Hunderttausende weitere Seiten. Eigene Einträge kannst du in der App ergänzen.
+
+# Tube-Seiten
+pornhub.com
+pornhub.org
+xvideos.com
+xvideos2.com
+xvideos3.com
+xnxx.com
+xnxx.tv
+xhamster.com
+xhamster.desi
+xhamster2.com
+xhamsterlive.com
+redtube.com
+youporn.com
+tube8.com
+spankbang.com
+eporner.com
+beeg.com
+tnaflix.com
+empflix.com
+txxx.com
+hclips.com
+hdzog.com
+vjav.com
+upornia.com
+porntrex.com
+pornone.com
+porn.com
+4tube.com
+porntube.com
+fux.com
+pornerbros.com
+youjizz.com
+motherless.com
+heavy-r.com
+thumbzilla.com
+drtuber.com
+sunporno.com
+nuvid.com
+pornoxo.com
+gotporn.com
+hqporner.com
+porndig.com
+anysex.com
+ixxx.com
+xozilla.com
+pornhat.com
+fapster.xxx
+xxxbunker.com
+alohatube.com
+tubegalore.com
+pornmd.com
+porn300.com
+pornzog.com
+ok.xxx
+hentaihaven.xxx
+hanime.tv
+nhentai.net
+e-hentai.org
+exhentai.org
+rule34.xxx
+rule34.paheal.net
+gelbooru.com
+danbooru.donmai.us
+f95zone.to
+erome.com
+thothub.to
+fapello.com
+coomer.su
+coomer.party
+kemono.su
+kemono.party
+# Cams
+chaturbate.com
+stripchat.com
+bongacams.com
+cam4.com
+camsoda.com
+livejasmin.com
+myfreecams.com
+flirt4free.com
+imlive.com
+cams.com
+# Studios / Bezahlseiten
+brazzers.com
+realitykings.com
+bangbros.com
+naughtyamerica.com
+mofos.com
+digitalplayground.com
+evilangel.com
+kink.com
+teamskeet.com
+vixen.com
+blacked.com
+tushy.com
+private.com
+twistys.com
+metart.com
+playboy.com
+penthouse.com
+onlyfans.com
+fansly.com
+manyvids.com
+clips4sale.com
+iwantclips.com
+adultempire.com
+# Deutschsprachig
+youporndeutsch.com
+deutschepornos.com
+xhamster.de
+pornodroid.com
+pornoaffe.com
+pornohirsch.net
+pornhub.de
+ficken.xxx
+# Sonstiges
+literotica.com
+xxxstreams.org
