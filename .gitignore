@@ -14,3 +14,4 @@ desktop/dist/
 desktop/klarsicht/models/
 .venv/
 venv/
+desktop/klarsicht/blocked_domains.txt

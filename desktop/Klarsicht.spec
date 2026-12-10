@@ -7,7 +7,7 @@ a = Analysis(
     pathex=["."],
     datas=[
         ("klarsicht/models/320n.onnx", "models"),
-        ("../shared/blocked_domains.txt", "."),
+        ("klarsicht/blocked_domains.txt", "."),
     ],
     hiddenimports=["PIL._tkinter_finder"],
     excludes=["cv2", "matplotlib", "scipy"],

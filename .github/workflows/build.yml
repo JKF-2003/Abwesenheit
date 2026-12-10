@@ -40,7 +40,10 @@ jobs:
         run: python -m pytest -q tests
       - name: EXE bauen
         working-directory: desktop
-        run: pyinstaller --noconfirm Klarsicht.spec
+        shell: bash
+        run: |
+          cp ../shared/blocked_domains.txt klarsicht/
+          pyinstaller --noconfirm Klarsicht.spec
       - uses: actions/upload-artifact@v4
         with:
           name: Klarsicht-Windows
