@@ -50,6 +50,12 @@ class MainActivity : AppCompatActivity() {
         dnsSwitch = findViewById(R.id.dnsSwitch)
 
         findViewById<Button>(R.id.guardButton).setOnClickListener { explainAccessibility() }
+        findViewById<Button>(R.id.diagCopy).setOnClickListener {
+            val cm = getSystemService(android.content.ClipboardManager::class.java)
+            cm.setPrimaryClip(android.content.ClipData.newPlainText("Klarsicht-Diagnose",
+                findViewById<TextView>(R.id.diag).text))
+            android.widget.Toast.makeText(this, "Kopiert – du kannst es jetzt einfügen", android.widget.Toast.LENGTH_SHORT).show()
+        }
         findViewById<Button>(R.id.batteryButton).setOnClickListener {
             startActivity(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:$packageName")))
         }
@@ -88,9 +94,26 @@ class MainActivity : AppCompatActivity() {
 
     private fun accessibilityEnabled(): Boolean {
         if (GuardService.instance != null) return true
+        return accessibilitySwitchedOn()
+    }
+
+    /** In den Android-Einstellungen eingeschaltet (läuft aber evtl. nicht). */
+    private fun accessibilitySwitchedOn(): Boolean {
         val enabled = Settings.Secure.getString(contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES) ?: ""
         val me = ComponentName(this, GuardService::class.java).flattenToString()
         return enabled.split(':').any { it.equals(me, ignoreCase = true) }
+    }
+
+    private fun diagnosis(running: Boolean): String = buildString {
+        append("🔧 Diagnose (Version ${BuildConfig.VERSION_NAME})\n")
+        append("Dienst: ${if (running) "läuft seit ${Diag.time(Diag.serviceStartedAt)}" else "läuft NICHT"}\n")
+        append("Scans: ${Diag.scans} · letzter: ${Diag.time(Diag.lastScanAt)}\n")
+        append("Ergebnis: ${Diag.lastScanInfo}\n")
+        if (Diag.lastUrl.isNotEmpty()) append("Letzte Browser-Adresse: ${Diag.lastUrl}\n")
+        append("Empfindlichkeit: ${prefs.sensitivity} · Unterwäsche: ${if (prefs.blockCovered) "ja" else "nein"}\n")
+        if (Diag.autoSendInfo.isNotEmpty()) append("WhatsApp-Senden: ${Diag.autoSendInfo}\n")
+        val crash = Diag.lastCrash(this@MainActivity)
+        if (crash.isNotEmpty()) append("\nLetzter Absturz:\n${crash.take(900)}")
     }
 
     private fun explainAccessibility() {
@@ -114,11 +137,19 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun refresh() {
-        val guardOn = accessibilityEnabled()
-        findViewById<TextView>(R.id.guardStatus).text =
-            if (guardOn) "✅ Aktiv – Bildschirm, Apps und Browser werden überwacht."
-            else "⚠️ Nicht aktiv. Ohne Bedienungshilfe kann Klarsicht nichts erkennen."
-        findViewById<Button>(R.id.guardButton).visibility = if (guardOn) View.GONE else View.VISIBLE
+        val running = GuardService.instance != null
+        val switchedOn = accessibilitySwitchedOn()
+        findViewById<TextView>(R.id.guardStatus).text = when {
+            running -> "✅ Aktiv – Bildschirm, Apps und Browser werden überwacht."
+            switchedOn -> "⚠️ Eingeschaltet, läuft aber nicht. Bitte in den Bedienungshilfen Klarsicht " +
+                "einmal AUS und wieder EIN schalten."
+            else -> "⚠️ Nicht aktiv. Ohne Bedienungshilfe kann Klarsicht nichts erkennen."
+        }
+        findViewById<Button>(R.id.guardButton).apply {
+            visibility = if (running) View.GONE else View.VISIBLE
+            text = if (switchedOn) "Bedienungshilfe neu starten" else "Bedienungshilfe aktivieren"
+        }
+        findViewById<TextView>(R.id.diag).text = diagnosis(running)
 
         updatingSwitch = true
         dnsSwitch.isChecked = prefs.dnsEnabled && DnsVpnService.running

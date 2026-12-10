@@ -61,6 +61,7 @@ class GuardService : AccessibilityService() {
     private var blocklist: DomainBlocklist? = null
 
     @Volatile private var scanning = false
+    @Volatile private var scanStartedAt = 0L
     @Volatile var foregroundPkg: String = ""
         private set
     private var lastUrlCheck = 0L
@@ -95,6 +96,7 @@ class GuardService : AccessibilityService() {
 
     override fun onServiceConnected() {
         instance = this
+        Diag.serviceStartedAt = System.currentTimeMillis()
         prefs = Prefs(this)
         prefs.sp.registerOnSharedPreferenceChangeListener(prefListener)
         overlay = OverlayController(this)
@@ -214,6 +216,7 @@ class GuardService : AccessibilityService() {
                 if (node.isFocused) continue
                 val text = node.text?.toString() ?: continue
                 val host = DomainBlocklist.normalizeHost(text) ?: continue
+                Diag.lastUrl = host
                 if (blocklist().isBlocked(host)) {
                     onIncident("Gesperrte Webseite: $host", pkg)
                     return
@@ -225,16 +228,20 @@ class GuardService : AccessibilityService() {
     // ---------------------------------------------------------------- Bildschirm-Scan
 
     private fun scanScreen() {
-        if (!prefs.scanEnabled || scanning || overlay.isShowing || isReporting()) return
+        // Watchdog: hängt ein Screenshot länger als 10 s, neu beginnen
+        if (scanning && System.currentTimeMillis() - scanStartedAt > 10_000) scanning = false
+        if (!prefs.scanEnabled) { Diag.lastScanInfo = "Scan ist in den Einstellungen aus"; return }
+        if (scanning || overlay.isShowing || isReporting()) return
         val pm = getSystemService(PowerManager::class.java)
         if (!pm.isInteractive) return
         val pkg = currentPackage() ?: foregroundPkg
         if (pkg == packageName || pkg in prefs.scanExemptApps) return
 
         scanning = true
+        scanStartedAt = System.currentTimeMillis()
         val threshold = prefs.threshold
         val covered = prefs.blockCovered
-        takeScreenshot(Display.DEFAULT_DISPLAY, worker, object : TakeScreenshotCallback {
+        try { takeScreenshot(Display.DEFAULT_DISPLAY, worker, object : TakeScreenshotCallback {
             override fun onSuccess(result: ScreenshotResult) {
                 try {
                     val buffer = result.hardwareBuffer
@@ -246,6 +253,10 @@ class GuardService : AccessibilityService() {
                         val det = detector ?: NudityDetector(this@GuardService).also { detector = it }
                         val verdict = det.analyze(bmp, threshold, covered)
                         bmp.recycle()
+                        Diag.scans++
+                        Diag.lastScanAt = System.currentTimeMillis()
+                        Diag.lastScanInfo = if (verdict.hit) "Treffer: ${Detection.describe(verdict.label)} " +
+                            "(%.0f %%)".format(verdict.score * 100) else "ok, nichts erkannt ($pkg)"
                         if (verdict.hit) {
                             Log.i(TAG, "Treffer ${verdict.label} %.2f".format(verdict.score))
                             main.post { onIncident(Detection.describe(verdict.label) + " erkannt", pkg) }
@@ -253,6 +264,7 @@ class GuardService : AccessibilityService() {
                     }
                 } catch (t: Throwable) {
                     Log.w(TAG, "Analyse fehlgeschlagen", t)
+                    Diag.lastScanInfo = "Analyse-Fehler: ${t.javaClass.simpleName}: ${t.message}"
                 } finally {
                     scanning = false
                 }
@@ -260,9 +272,14 @@ class GuardService : AccessibilityService() {
 
             override fun onFailure(errorCode: Int) {
                 // z. B. geschützte Fenster (FLAG_SECURE) oder zu kurzes Intervall
+                Diag.lastScanAt = System.currentTimeMillis()
+                Diag.lastScanInfo = "Screenshot nicht möglich: ${Diag.screenshotError(errorCode)} ($pkg)"
                 scanning = false
             }
-        })
+        }) } catch (t: Throwable) {
+            scanning = false
+            Diag.lastScanInfo = "Screenshot-Fehler: ${t.message}"
+        }
     }
 
     // ---------------------------------------------------------------- Reaktion
@@ -330,6 +347,7 @@ class GuardService : AccessibilityService() {
     }
 
     fun armAutoSend(pkg: String) {
+        Diag.autoSendInfo = "gestartet"
         autoSendPkg = pkg
         autoSendUntil = System.currentTimeMillis() + 25_000L
         main.removeCallbacks(autoSendPoll)
@@ -386,14 +404,37 @@ class GuardService : AccessibilityService() {
         return null
     }
 
+    /** Kurzbeschreibung der Knöpfe im Fenster (für die Diagnose). */
+    private fun describeTree(root: android.view.accessibility.AccessibilityNodeInfo): String {
+        val found = mutableListOf<String>()
+        val queue = ArrayDeque<android.view.accessibility.AccessibilityNodeInfo>()
+        queue.add(root)
+        while (queue.isNotEmpty() && found.size < 12) {
+            val n = queue.removeFirst()
+            if (n.isClickable && n.isVisibleToUser) {
+                val id = n.viewIdResourceName?.substringAfter(":id/") ?: "-"
+                found += "$id/${n.contentDescription ?: ""}"
+            }
+            for (i in 0 until n.childCount) n.getChild(i)?.let { queue.add(it) }
+        }
+        return found.joinToString(", ")
+    }
+
     /** Tippt im geöffneten WhatsApp-Chat einmal auf „Senden“. */
     private fun tryAutoSend(pkg: String) {
         if (System.currentTimeMillis() > autoSendUntil) return
-        val root = whatsappRoot(pkg) ?: return
-        // Nur senden, wenn der vorausgefüllte Text im Eingabefeld steht
+        val root = whatsappRoot(pkg) ?: run { Diag.autoSendInfo = "WhatsApp-Fenster nicht gefunden"; return }
+        // Nur senden, wenn der vorausgefüllte Text im Eingabefeld steht (max. 4 s darauf warten)
+        val waited = System.currentTimeMillis() - (autoSendUntil - 25_000L)
         val entry = root.findAccessibilityNodeInfosByViewId("$pkg:id/entry").firstOrNull()
-        if (entry != null && entry.text.isNullOrBlank()) return
-        var send = findSendButton(root, pkg) ?: return
+        if (entry != null && entry.text.isNullOrBlank() && waited < 4000) {
+            Diag.autoSendInfo = "warte auf Text im Eingabefeld"
+            return
+        }
+        var send = findSendButton(root, pkg) ?: run {
+            Diag.autoSendInfo = "Senden-Knopf nicht gefunden (${describeTree(root)})"
+            return
+        }
         // Falls nur ein Symbol darin gefunden wurde: zum klickbaren Elternelement hochgehen
         var depth = 0
         while (!send.isClickable && depth < 3) {
@@ -405,6 +446,8 @@ class GuardService : AccessibilityService() {
         main.postDelayed({
             val ok = send.performAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_CLICK)
             Log.i(TAG, "Meldung gesendet: $ok")
+            Diag.autoSendInfo = (if (ok) "Senden getippt" else "Tippen fehlgeschlagen") +
+                " (${send.viewIdResourceName ?: send.contentDescription})"
             if (!ok) toast("Bitte in WhatsApp selbst auf Senden tippen.")
             // Kurz danach greift die Sperre wieder (falls aktiv)
             main.postDelayed({ endReport(goHome = Relapse.isLocked(prefs)) }, 2500)
