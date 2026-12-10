@@ -15,6 +15,8 @@ from klarsicht.blocklist import apply_hosts, load_base_domains, normalize_host
 from klarsicht.config import DEFAULT_MESSAGE, Store, config_dir
 from klarsicht.guard import Guard
 
+log = logging.getLogger(__name__)
+
 DARK = "#12312A"
 DARKER = "#0E2420"
 ACCENT = "#2E7D6B"
@@ -47,20 +49,50 @@ class Overlay:
         win = tk.Toplevel(self.app.root)
         win.configure(bg=bg)
         win.overrideredirect(True)
+        pw, ph = win.winfo_screenwidth(), win.winfo_screenheight()
         vs = system.virtual_screen()
-        if vs:
+        if vs and vs[2] >= pw and vs[3] >= ph:
             x, y, w, h = vs
         else:
-            x, y, w, h = 0, 0, win.winfo_screenwidth(), win.winfo_screenheight()
-        win.geometry(f"{w}x{h}{x:+d}{y:+d}")
+            x, y, w, h = 0, 0, pw, ph
+        win.geometry(f"{w}x{h}+{x}+{y}")  # "+-1920" = links vom Hauptmonitor
         win.attributes("-topmost", True)
         win.protocol("WM_DELETE_WINDOW", lambda: None)  # Alt+F4 ignorieren
         win.bind("<Alt-F4>", lambda e: "break")
         self.win = win
         frame = tk.Frame(win, bg=bg)
-        frame.place(relx=0.5, rely=0.5, anchor="center")
+        # Inhalt in die Mitte des Hauptmonitors (der liegt bei 0,0 – das Fenster beginnt bei x,y).
+        frame.place(x=pw // 2 - x, y=ph // 2 - y, anchor="center")
         self.app.guard.overlay_visible.set()
         return frame
+
+    def _finish(self):
+        """Fenster wirklich zeichnen und nach vorne holen (unter Windows sonst teils leer)."""
+        if self.win is None:
+            return
+        try:
+            self.win.update_idletasks()
+            self.win.deiconify()
+            self.win.lift()
+            self.win.attributes("-topmost", True)
+            self.win.focus_force()
+            self.win.update()
+        except tk.TclError:
+            pass
+
+    def _fallback(self, reason: str, exc: Exception):
+        """Falls beim Aufbau etwas schiefgeht: nie einen leeren Bildschirm ohne Knopf zeigen."""
+        log.exception("Overlay-Aufbau fehlgeschlagen: %s", exc)
+        try:
+            f = self._create(DARK)
+            self.mode = "message"
+            tk.Label(f, text="Klarsicht hat blockiert", fg="white", bg=DARK, font=("Arial", 26, "bold")).pack()
+            tk.Label(f, text=reason, fg="white", bg=DARK, font=("Arial", 13)).pack(pady=12)
+            tk.Button(f, text="Weiter", width=24, font=("Arial", 13), command=self.destroy).pack(pady=10)
+            self._finish()
+        except Exception:  # noqa: BLE001
+            log.exception("Auch die Ersatzanzeige ist fehlgeschlagen")
+            self.destroy()
 
     def destroy(self):
         if self._after:
@@ -94,10 +126,17 @@ class Overlay:
 
     # ------------------------------------------------------------------- Hinweis
     def show_message(self, reason: str):
+        try:
+            self._show_message(reason)
+            self._finish()
+        except Exception as exc:  # noqa: BLE001
+            self._fallback(reason, exc)
+
+    def _show_message(self, reason: str):
         s, st = self.app.store.settings, self.app.store.state
         f = self._create(DARK)
         self.mode = "message"
-        self._label(f, "🛡", 48).pack()
+        self._label(f, "KLARSICHT", 12, True, fg=LIGHT).pack()
         self._label(f, "Klarsicht hat blockiert", 26, True).pack(pady=(4, 0))
         self._label(f, reason, 12, fg=LIGHT).pack(pady=(0, 18))
         self._label(f, s.redirect_message or DEFAULT_MESSAGE, 16).pack(pady=10)
@@ -144,17 +183,22 @@ class Overlay:
 
         self._after = self.app.root.after(1000, tick)
 
-        self._after = self.app.root.after(1000, tick)
-
     # ------------------------------------------------------------------- Sperre
     def show_lock(self):
         if self.mode == "lock" and self.win is not None:
             self.unhide()
             return
+        try:
+            self._show_lock()
+            self._finish()
+        except Exception as exc:  # noqa: BLE001
+            self._fallback("Computer gesperrt – zu viele Vorfälle", exc)
+
+    def _show_lock(self):
         s = self.app.store.settings
         f = self._create(DARKER)
         self.mode = "lock"
-        self._label(f, "🔒", 48, bg=DARKER).pack()
+        self._label(f, "KLARSICHT", 12, True, fg=LIGHT, bg=DARKER).pack()
         self._label(f, "Computer gesperrt", 28, True, bg=DARKER).pack()
         countdown = self._label(f, "", 44, True, bg=DARKER)
         countdown.pack(pady=8)
@@ -188,7 +232,9 @@ class App:
     def __init__(self):
         self.store = Store()
         self.events: queue.Queue = queue.Queue()
+        system.set_dpi_aware()
         self.root = tk.Tk()
+        self.root.report_callback_exception = lambda *a: log.error("Tk-Fehler", exc_info=a)
         self.root.title(f"{APP_NAME} {__version__}")
         self.root.geometry("760x620")
         self.root.minsize(680, 560)
@@ -464,7 +510,7 @@ class App:
             lines.append("✅ Webseiten-Sperre aktiv" if system.is_admin()
                          else "⚠ Webseiten-Sperre braucht Administratorrechte")
         if locked:
-            lines.append(f"🔒 Gesperrt bis {datetime.fromtimestamp(st.lock_until):%H:%M} – Einstellungen sind gesperrt")
+            lines.append(f"Gesperrt bis {datetime.fromtimestamp(st.lock_until):%H:%M} – Einstellungen sind gesperrt")
         self.status_label.configure(text="\n".join(lines))
 
         week = time.time() - 7 * 24 * 3600
@@ -475,7 +521,7 @@ class App:
             hours = int((time.time() - last) // 3600)
             clean = f"{hours // 24} Tagen" if hours >= 48 else f"{hours} Stunden"
         self.stats_label.configure(text=(
-            f"📊 Heute: {self.count_today()} · Letzte 7 Tage: {sum(1 for t in st.history if t >= week)}\n"
+            f"Heute: {self.count_today()} · Letzte 7 Tage: {sum(1 for t in st.history if t >= week)}\n"
             f"Ohne Vorfall seit: {clean}\n"
             f"Bis zur Sperre: {len(st.window_log)} von {s.relapse_threshold} Vorfällen "
             f"(in {s.relapse_window_min} Min.)"))
@@ -486,6 +532,13 @@ class App:
         self.root.after(5000, self.periodic)
 
     def poll(self):
+        try:
+            self._poll_events()
+        except Exception:  # noqa: BLE001
+            log.exception("Fehler bei der Ereignisverarbeitung")
+        self.root.after(200, self.poll)
+
+    def _poll_events(self):
         try:
             while True:
                 ev = self.events.get_nowait()
@@ -508,7 +561,6 @@ class App:
             pass
         if self.overlay.mode == "lock" and not relapse.is_locked(self.store):
             self.overlay.destroy()
-        self.root.after(200, self.poll)
 
     def on_incident(self, reason: str, lock_started: bool, counted: bool = False):
         s = self.store.settings
@@ -544,7 +596,7 @@ class App:
         lbl = lambda text, size=11, bold=False, fg="white": tk.Label(  # noqa: E731
             win, text=text, bg=DARK, fg=fg, wraplength=480, justify="left",
             font=("Segoe UI", size, "bold" if bold else "normal"))
-        lbl("🛡 Klarsicht hat blockiert", 18, True).pack(anchor="w")
+        lbl("Klarsicht hat blockiert", 18, True).pack(anchor="w")
         lbl(reason, 10, fg=LIGHT).pack(anchor="w", pady=(0, 10))
         lbl(s.redirect_message or DEFAULT_MESSAGE, 12).pack(anchor="w", pady=(0, 14))
         lbl("Was war der Grund? (optional)", 11, True).pack(anchor="w")

@@ -202,3 +202,18 @@ def virtual_screen() -> tuple[int, int, int, int] | None:
 
     m = ctypes.windll.user32.GetSystemMetrics
     return m(76), m(77), m(78), m(79)
+
+
+def set_dpi_aware() -> None:
+    """Prozess DPI-bewusst machen, bevor Tk startet (mss tut das sonst später und verschiebt die Koordinaten)."""
+    if not IS_WIN:
+        return
+    import ctypes
+
+    try:
+        ctypes.windll.shcore.SetProcessDpiAwareness(2)
+    except Exception:  # noqa: BLE001
+        try:
+            ctypes.windll.user32.SetProcessDPIAware()
+        except Exception:  # noqa: BLE001
+            pass
