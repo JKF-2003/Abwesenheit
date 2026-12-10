@@ -1,7 +1,7 @@
 @echo off
 chcp 65001 >nul
 cd /d "%~dp0"
-if not exist ".venv\Scripts\python.exe" (
+if not exist ".venv\klarsicht-ok.txt" (
     echo Bitte zuerst "Klarsicht starten.bat" einmal ausführen.
     pause
     exit /b 1
