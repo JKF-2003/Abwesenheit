@@ -135,6 +135,7 @@ class GuardService : AccessibilityService() {
                 if (pkg in ignoredPkgs) return
                 if (pkg == packageName && overlay.isShowing) return // eigenes Overlay
                 foregroundPkg = pkg
+                if (overlay.mode == OverlayController.Mode.REDIRECT && pkg == prefs.redirectApp) overlay.hide()
                 if (enforceLock(pkg)) return
                 checkBlockedApp(pkg)
                 if (pkg in URL_BAR_IDS) checkBrowserUrl(pkg)
@@ -297,7 +298,11 @@ class GuardService : AccessibilityService() {
         // Inhalt sofort verlassen: zurück (z. B. vorherige Seite im Browser), dann Startbildschirm
         performGlobalAction(GLOBAL_ACTION_BACK)
         main.postDelayed({
-            performGlobalAction(GLOBAL_ACTION_HOME)
+            // Bei Umleitung in eine App NICHT erst zum Startbildschirm: Nach „Home“ verzögert
+            // Android das Öffnen anderer Apps um mehrere Sekunden.
+            val redirect = !report && !lockStarted && !Relapse.isLocked(prefs) &&
+                prefs.redirectMode == "app" && prefs.redirectApp.isNotBlank()
+            if (!redirect) performGlobalAction(GLOBAL_ACTION_HOME)
             if (report) {
                 // Erst Grund abfragen und an die Vertrauensperson schicken, danach ggf. Sperre.
                 // Als Überlagerung (eine App-Seite dürfte Android aus dem Hintergrund nicht öffnen).
@@ -309,7 +314,10 @@ class GuardService : AccessibilityService() {
                 return@postDelayed
             }
             when (prefs.redirectMode) {
-                "app" -> if (!launchApp(prefs.redirectApp)) overlay.showMessage(reason)
+                "app" -> if (!redirectToApp(prefs.redirectApp)) {
+                    performGlobalAction(GLOBAL_ACTION_HOME)
+                    overlay.showMessage(reason)
+                }
                 "home" -> Unit
                 else -> overlay.showMessage(reason)
             }
@@ -317,7 +325,30 @@ class GuardService : AccessibilityService() {
         Log.i(TAG, "Vorfall: $reason ($pkg), Sperre: $lockStarted")
     }
 
-    fun launchApp(pkg: String): Boolean {
+    /** Umleitung: sichtbarer Übergang, App starten, Übergang ausblenden. */
+    fun redirectToApp(pkg: String): Boolean {
+        if (pkg.isBlank()) return false
+        val intent = packageManager.getLaunchIntentForPackage(pkg) ?: run {
+            toast("Umleitungs-App nicht gefunden – bitte in den Einstellungen neu wählen")
+            return false
+        }
+        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)
+        overlay.showRedirect(pkg)
+        main.postDelayed({
+            try {
+                startActivity(intent)
+            } catch (t: Throwable) {
+                Log.w(TAG, "Umleitung fehlgeschlagen: $pkg", t)
+                toast("Umleitung fehlgeschlagen")
+                performGlobalAction(GLOBAL_ACTION_HOME)
+            }
+        }, 150)
+        // Übergang ausblenden, sobald die App offen ist (spätestens nach 2 s)
+        main.postDelayed({ if (overlay.mode == OverlayController.Mode.REDIRECT) overlay.hide() }, 2000)
+        return true
+    }
+
+    fun launchApp(pkg: String, immediate: Boolean = false): Boolean {
         if (pkg.isBlank()) return false
         val intent = packageManager.getLaunchIntentForPackage(pkg) ?: return false
         intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)
@@ -327,7 +358,7 @@ class GuardService : AccessibilityService() {
         overlay.keepVisibleBriefly()
         main.postDelayed({
             try { startActivity(intent) } catch (t: Throwable) { Log.w(TAG, "Start fehlgeschlagen: $pkg", t) }
-        }, 350)
+        }, if (immediate) 0 else 350)
         return true
     }
 
@@ -359,8 +390,10 @@ class GuardService : AccessibilityService() {
 
     /** „Fehlalarm – nicht senden“ auf dem Meldebildschirm. */
     fun skipReport() {
+        endReport(goHome = false)
+        if (!Relapse.isLocked(prefs) && prefs.redirectMode == "app" && redirectToApp(prefs.redirectApp)) return
         overlay.hide()
-        endReport(goHome = true)
+        performGlobalAction(GLOBAL_ACTION_HOME)
     }
 
     fun extendReport() {

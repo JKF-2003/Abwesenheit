@@ -22,7 +22,7 @@ import android.widget.TextView
  *  - LOCK: Sperrbildschirm mit Countdown und erlaubten Apps
  */
 class OverlayController(private val service: GuardService) {
-    enum class Mode { NONE, MESSAGE, REPORT, LOCK }
+    enum class Mode { NONE, MESSAGE, REPORT, REDIRECT, LOCK }
 
     private val wm = service.getSystemService(WindowManager::class.java)
     private val main = Handler(Looper.getMainLooper())
@@ -140,8 +140,7 @@ class OverlayController(private val service: GuardService) {
         root.addView(ok)
         if (prefs.redirectApp.isNotBlank()) {
             root.addView(button("Öffne ${appLabel(prefs.redirectApp)}") {
-                hide()
-                service.launchApp(prefs.redirectApp)
+                service.redirectToApp(prefs.redirectApp)
             })
         }
         show(Mode.MESSAGE, ScrollView(service).apply { addView(root); isFillViewport = true })
@@ -161,6 +160,17 @@ class OverlayController(private val service: GuardService) {
             }
         }
         main.postDelayed(tick, 1000)
+    }
+
+    // ---------------------------------------------------------------- Umleitung
+
+    /** Kurzer, sichtbarer Übergang „Weiter zu …“ – währenddessen wird die App gestartet. */
+    fun showRedirect(pkg: String) {
+        val root = column(Color.parseColor("#12312A")).apply { gravity = Gravity.CENTER }
+        root.addView(text("🛡️", 48f))
+        root.addView(text("Klarsicht leitet dich um", 22f, bold = true))
+        root.addView(text("Weiter zu ${appLabel(pkg)} …", 17f, color = Color.parseColor("#A8D5C8")))
+        show(Mode.REDIRECT, root)
     }
 
     // ---------------------------------------------------------------- Rückfall melden
@@ -315,8 +325,10 @@ class OverlayController(private val service: GuardService) {
             setPadding(dp(14), 0, 0, 0)
         })
         setOnClickListener {
-            hide()
-            service.launchApp(pkg)
+            // Sperrbildschirm erst ausblenden, wenn die erlaubte App wirklich offen ist
+            // (Android startet Apps nur, solange unser Fenster sichtbar ist)
+            service.launchApp(pkg, immediate = true)
+            main.postDelayed({ if (mode == Mode.LOCK) hide() }, 1500)
         }
     }
 
