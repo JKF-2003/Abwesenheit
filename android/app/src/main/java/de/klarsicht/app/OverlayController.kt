@@ -22,7 +22,7 @@ import android.widget.TextView
  *  - LOCK: Sperrbildschirm mit Countdown und erlaubten Apps
  */
 class OverlayController(private val service: GuardService) {
-    enum class Mode { NONE, MESSAGE, LOCK }
+    enum class Mode { NONE, MESSAGE, REPORT, LOCK }
 
     private val wm = service.getSystemService(WindowManager::class.java)
     private val main = Handler(Looper.getMainLooper())
@@ -42,20 +42,48 @@ class OverlayController(private val service: GuardService) {
         mode = Mode.NONE
     }
 
-    private fun show(newMode: Mode, content: View) {
+    private fun show(newMode: Mode, content: View, focusable: Boolean = false) {
         hide()
+        var flags = WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
+        if (!focusable) flags = flags or WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+            WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS
         val lp = WindowManager.LayoutParams(
             WindowManager.LayoutParams.MATCH_PARENT,
             WindowManager.LayoutParams.MATCH_PARENT,
             WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
-            WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
-                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
-                WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+            flags,
             PixelFormat.OPAQUE,
         )
+        if (focusable) lp.softInputMode = WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE
         wm.addView(content, lp)
         view = content
         mode = newMode
+    }
+
+    private var anchor: View? = null
+    private val anchorHandler = Handler(Looper.getMainLooper())
+
+    /**
+     * Android erlaubt Apps nur dann, eine andere App zu öffnen, wenn sie gerade ein
+     * sichtbares Fenster haben. Dafür kurz ein winziges, durchsichtiges Fenster zeigen.
+     */
+    fun keepVisibleBriefly(ms: Long = 2500) {
+        if (anchor == null) {
+            val v = View(service).apply { setBackgroundColor(0x01000000) }
+            val lp = WindowManager.LayoutParams(
+                1, 1, WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE,
+                PixelFormat.TRANSLUCENT,
+            ).apply { gravity = Gravity.TOP or Gravity.START }
+            try { wm.addView(v, lp); anchor = v } catch (_: Throwable) {}
+        }
+        anchorHandler.removeCallbacks(removeAnchor)
+        anchorHandler.postDelayed(removeAnchor, ms)
+    }
+
+    private val removeAnchor = Runnable {
+        anchor?.let { try { wm.removeView(it) } catch (_: Throwable) {} }
+        anchor = null
     }
 
     private fun column(bg: Int): LinearLayout = LinearLayout(service).apply {
@@ -128,6 +156,97 @@ class OverlayController(private val service: GuardService) {
                     ok.isEnabled = true
                 } else {
                     ok.text = "Weiter ($remaining)"
+                    main.postDelayed(this, 1000)
+                }
+            }
+        }
+        main.postDelayed(tick, 1000)
+    }
+
+    // ---------------------------------------------------------------- Rückfall melden
+
+    /** Hinweis + Grund abfragen + per WhatsApp an die Vertrauensperson senden. */
+    fun showReport(reason: String) {
+        val prefs = service.settings
+        val name = prefs.reportName.ifBlank { "deine Vertrauensperson" }
+        val root = column(Color.parseColor("#12312A")).apply { setPadding(dp(24), dp(48), dp(24), dp(32)) }
+        root.addView(text("🛡️", 40f))
+        root.addView(text("Klarsicht hat blockiert", 24f, bold = true))
+        root.addView(text(reason, 14f, color = Color.parseColor("#A8D5C8")))
+        root.addView(text(prefs.redirectMessage, 17f).apply { setPadding(0, dp(16), 0, dp(16)) })
+
+        root.addView(text("Was war der Grund? (optional)", 15f, bold = true))
+        val input = android.widget.EditText(service).apply {
+            hint = "eigener Grund …"
+            setHintTextColor(Color.parseColor("#7FA89C"))
+            setTextColor(Color.WHITE)
+            textSize = 16f
+            minLines = 2
+            inputType = android.text.InputType.TYPE_CLASS_TEXT or
+                android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE or
+                android.text.InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT,
+            )
+        }
+        // Schnellauswahl, damit man nicht tippen muss
+        val chips = LinearLayout(service).apply { orientation = LinearLayout.HORIZONTAL }
+        for (r in listOf("Langeweile", "Stress", "Einsamkeit", "Müdigkeit", "Neugier", "Frust")) {
+            chips.addView(Button(service).apply {
+                text = r
+                isAllCaps = false
+                textSize = 13f
+                setTextColor(Color.parseColor("#12312A"))
+                background = GradientDrawable().apply { cornerRadius = dp(16).toFloat(); setColor(Color.parseColor("#A8D5C8")) }
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT,
+                ).apply { marginEnd = dp(8) }
+                setOnClickListener { input.setText(r); input.setSelection(r.length) }
+            })
+        }
+        root.addView(android.widget.HorizontalScrollView(service).apply {
+            isHorizontalScrollBarEnabled = false
+            addView(chips)
+            setPadding(0, dp(6), 0, dp(6))
+        })
+        root.addView(input)
+
+        val preview = text("", 14f, color = Color.BLACK).apply {
+            gravity = Gravity.START
+            setPadding(dp(12), dp(10), dp(12), dp(10))
+            background = GradientDrawable().apply { cornerRadius = dp(10).toFloat(); setColor(Color.parseColor("#DCF8C6")) }
+        }
+        fun update() { preview.text = WhatsAppReport.buildMessage(prefs.reportText, input.text.toString()) }
+        update()
+        input.addTextChangedListener(object : android.text.TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+            override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) = update()
+            override fun afterTextChanged(s: android.text.Editable?) {}
+        })
+        root.addView(text("Diese Nachricht geht an $name:", 13f, color = Color.parseColor("#A8D5C8")).apply {
+            gravity = Gravity.START
+        })
+        root.addView(preview)
+
+        val send = button("An $name senden (5)") {
+            service.sendReport(input.text.toString())
+        }.apply { isEnabled = false }
+        root.addView(send)
+        root.addView(button("Fehlalarm – nicht senden") { service.skipReport() }.apply {
+            setTextColor(Color.parseColor("#A8D5C8"))
+            background = null
+        })
+        show(Mode.REPORT, ScrollView(service).apply { addView(root); isFillViewport = true }, focusable = true)
+
+        var remaining = 5
+        val tick = object : Runnable {
+            override fun run() {
+                remaining--
+                if (remaining <= 0) {
+                    send.text = "An $name senden"
+                    send.isEnabled = true
+                } else {
+                    send.text = "An $name senden ($remaining)"
                     main.postDelayed(this, 1000)
                 }
             }

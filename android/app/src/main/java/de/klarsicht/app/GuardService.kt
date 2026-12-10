@@ -176,6 +176,7 @@ class GuardService : AccessibilityService() {
             if (overlay.mode == OverlayController.Mode.LOCK) overlay.hide()
             return false
         }
+        if (overlay.mode == OverlayController.Mode.REPORT) return true // Meldebildschirm offen lassen
         if (isReporting() && (pkg == packageName || pkg in WhatsAppReport.PACKAGES)) {
             if (overlay.mode == OverlayController.Mode.LOCK) overlay.hide()
             return false
@@ -298,10 +299,9 @@ class GuardService : AccessibilityService() {
         main.postDelayed({
             performGlobalAction(GLOBAL_ACTION_HOME)
             if (report) {
-                // Erst Grund abfragen und an die Vertrauensperson schicken, danach ggf. Sperre
-                reportUntil = System.currentTimeMillis() + 5 * 60_000L
-                overlay.hide()
-                try { ReportActivity.start(this, reason) } catch (t: Throwable) { Log.w(TAG, "Meldung", t) }
+                // Erst Grund abfragen und an die Vertrauensperson schicken, danach ggf. Sperre.
+                // Als Überlagerung (eine App-Seite dürfte Android aus dem Hintergrund nicht öffnen).
+                overlay.showReport(reason)
                 return@postDelayed
             }
             if (lockStarted || Relapse.isLocked(prefs)) {
@@ -324,6 +324,7 @@ class GuardService : AccessibilityService() {
         if (Relapse.isLocked(prefs) && (pkg in prefs.lockAllowedApps)) {
             graceUntil = System.currentTimeMillis() + 2500
         }
+        overlay.keepVisibleBriefly()
         main.postDelayed({
             try { startActivity(intent) } catch (t: Throwable) { Log.w(TAG, "Start fehlgeschlagen: $pkg", t) }
         }, 350)
@@ -332,7 +333,35 @@ class GuardService : AccessibilityService() {
 
     // ---------------------------------------------------------------- WhatsApp-Meldung
 
-    private fun isReporting() = System.currentTimeMillis() < reportUntil
+    private fun isReporting() =
+        System.currentTimeMillis() < reportUntil || overlay.mode == OverlayController.Mode.REPORT
+
+    /** „Senden“ auf dem Meldebildschirm. */
+    fun sendReport(reason: String) {
+        val number = WhatsAppReport.normalizeNumber(prefs.reportNumber)
+        val pkg = WhatsAppReport.installedPackage(this)
+        if (number == null || pkg == null) {
+            toast(if (pkg == null) "WhatsApp ist nicht installiert" else "Keine gültige Nummer in den Einstellungen")
+            skipReport()
+            return
+        }
+        extendReport()
+        if (prefs.reportAutoSend) armAutoSend(pkg)
+        // WhatsApp öffnen, solange unser Fenster noch sichtbar ist (sonst blockiert Android den Start)
+        overlay.keepVisibleBriefly()
+        val opened = WhatsAppReport.open(this, number, WhatsAppReport.buildMessage(prefs.reportText, reason))
+        main.postDelayed({ if (overlay.mode == OverlayController.Mode.REPORT) overlay.hide() }, 700)
+        if (opened == null) {
+            toast("WhatsApp konnte nicht geöffnet werden")
+            endReport(goHome = false)
+        }
+    }
+
+    /** „Fehlalarm – nicht senden“ auf dem Meldebildschirm. */
+    fun skipReport() {
+        overlay.hide()
+        endReport(goHome = true)
+    }
 
     fun extendReport() {
         reportUntil = System.currentTimeMillis() + 2 * 60_000L
@@ -360,6 +389,8 @@ class GuardService : AccessibilityService() {
             val pkg = autoSendPkg ?: return
             if (System.currentTimeMillis() > autoSendUntil) {
                 autoSendPkg = null
+                reportUntil = System.currentTimeMillis() + 60_000L // noch 1 Min. zum selbst Senden
+                Diag.autoSendInfo = "Zeit abgelaufen – " + Diag.autoSendInfo
                 toast("Automatisch senden hat nicht geklappt – bitte in WhatsApp selbst auf Senden tippen.")
                 return
             }
@@ -456,6 +487,7 @@ class GuardService : AccessibilityService() {
 
     fun openDialer() {
         graceUntil = System.currentTimeMillis() + 2500
+        overlay.keepVisibleBriefly()
         try {
             startActivity(Intent(Intent.ACTION_DIAL).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         } catch (t: Throwable) { Log.w(TAG, "Telefon-App nicht gefunden", t) }
