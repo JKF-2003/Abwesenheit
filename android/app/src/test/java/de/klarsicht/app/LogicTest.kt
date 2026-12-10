@@ -129,3 +129,23 @@ class DnsPacketTest {
         assertNull(DnsPacket.parse(pkt, pkt.size))
     }
 }
+
+class LockDurationTest {
+    @Test fun sliderRoundTripAndRange() {
+        assertEquals(1L, LockDuration.fromSlider(0))
+        assertEquals(86_400L, LockDuration.fromSlider(LockDuration.SLIDER_MAX))
+        for (sec in listOf(1L, 30L, 60L, 120L, 180L, 300L, 600L, 3600L, 86_400L)) {
+            val back = LockDuration.fromSlider(LockDuration.toSlider(sec))
+            assertTrue("$sec -> $back", kotlin.math.abs(back - sec) <= sec / 50 + 1)
+        }
+        // links fein: die ersten Schritte sind einzelne Sekunden
+        assertTrue(LockDuration.fromSlider(100) <= 4)
+    }
+
+    @Test fun formatting() {
+        assertEquals("45 Sek", LockDuration.format(45))
+        assertEquals("10 Min", LockDuration.format(600))
+        assertEquals("1 Std 2 Min 5 Sek", LockDuration.format(3725))
+        assertEquals("24 Std", LockDuration.format(999_999))
+    }
+}

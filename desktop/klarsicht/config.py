@@ -50,7 +50,7 @@ class Settings:
     lock_enabled: bool = True
     relapse_threshold: int = 3
     relapse_window_min: int = 60
-    lock_duration_min: int = 60
+    lock_duration_s: int = 3600  # 1 Sekunde … 24 Stunden
     lock_allowed_processes: list[str] = field(default_factory=list)  # z. B. "spotify.exe"
     # Sonstiges
     autostart: bool = False
@@ -83,6 +83,8 @@ class Store:
     def _load(path: Path, cls):
         try:
             data = json.loads(path.read_text(encoding="utf-8"))
+            if "lock_duration_min" in data and "lock_duration_s" not in data:  # alte Einstellung übernehmen
+                data["lock_duration_s"] = int(data["lock_duration_min"]) * 60
             known = {k: v for k, v in data.items() if k in cls.__dataclass_fields__}
             return cls(**known)
         except (OSError, ValueError, TypeError):

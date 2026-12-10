@@ -105,7 +105,7 @@ class Overlay:
         left = max(0, s.relapse_threshold - len(st.window_log))
         info = f"Heute: {today} Vorfall/Vorfälle"
         if s.lock_enabled:
-            info += f" · noch {left} bis zur Sperre ({s.lock_duration_min} Min.)"
+            info += f" · noch {left} bis zur Sperre ({relapse.format_duration(s.lock_duration_s)})"
         self._label(f, info, 11, fg=LIGHT).pack(pady=(10, 20))
         btn = tk.Button(f, text="Weiter (5)", state="disabled", font=("Segoe UI", 13), width=22,
                         command=self.destroy, relief="flat", bg="white", fg=DARK)
@@ -302,13 +302,47 @@ class App:
         ttk.Label(grid, text="innerhalb von (Minuten)").grid(row=1, column=0, sticky="w", pady=4)
         ttk.Spinbox(grid, from_=5, to=1440, increment=5, width=5,
                     textvariable=self._var("relapse_window_min", tk.IntVar)).grid(row=1, column=1, padx=6)
-        ttk.Label(grid, text="Dauer der Sperre (Minuten)").grid(row=2, column=0, sticky="w")
-        ttk.Spinbox(grid, from_=5, to=1440, increment=5, width=5,
-                    textvariable=self._var("lock_duration_min", tk.IntVar)).grid(row=2, column=1, padx=6)
+        self._duration_widget(f)
         ttk.Label(f, text="Während der Sperre erlaubte Programme – Prozessname („spotify.exe“) oder vollständiger "
                           "Pfad (dann gibt es einen Start-Knopf auf dem Sperrbildschirm):", wraplength=680).pack(
             anchor="w", pady=(10, 0))
         self._textbox(f, "lock_allowed_processes", 5)
+
+    def _duration_widget(self, parent):
+        """Sperrdauer: logarithmischer Schieberegler (1 Sek … 24 Std), ±-Knöpfe, Schnellwahl."""
+        box = ttk.LabelFrame(parent, text="Dauer der Sperre", padding=8)
+        box.pack(fill="x", pady=(4, 4))
+        dur = self._var("lock_duration_s", tk.IntVar)
+        self.dur_label = ttk.Label(box, text="", font=("Segoe UI", 14, "bold"))
+        self.dur_label.pack(anchor="w")
+        self._dur_sync = False
+
+        def on_slide(v):
+            if not self._dur_sync:
+                dur.set(relapse.duration_from_slider(float(v)))
+                self.dur_label.configure(text=relapse.format_duration(dur.get()))
+
+        self.dur_scale = ttk.Scale(box, from_=0, to=relapse.SLIDER_MAX, orient="horizontal", length=480,
+                                   command=on_slide)
+        self.dur_scale.pack(anchor="w", fill="x")
+        fine = ttk.Frame(box)
+        fine.pack(anchor="w", pady=4)
+        for label, delta in (("−1 Min", -60), ("−1 Sek", -1), ("+1 Sek", 1), ("+1 Min", 60)):
+            ttk.Button(fine, text=label, width=8,
+                       command=lambda d=delta: self._set_duration(dur.get() + d)).pack(side="left", padx=2)
+        presets = ttk.Frame(box)
+        presets.pack(anchor="w")
+        for sec, label in relapse.PRESETS:
+            ttk.Button(presets, text=label, width=7,
+                       command=lambda x=sec: self._set_duration(x)).pack(side="left", padx=1)
+
+    def _set_duration(self, sec):
+        sec = relapse.clamp_duration(sec)
+        self.vars["lock_duration_s"].set(sec)
+        self._dur_sync = True
+        self.dur_scale.set(relapse.duration_to_slider(sec))
+        self._dur_sync = False
+        self.dur_label.configure(text=relapse.format_duration(sec))
 
     # ------------------------------------------------------------------- Formular
     LIST_KEYS = ("custom_domains", "blocked_processes", "scan_exempt_processes", "lock_allowed_processes")
@@ -318,6 +352,7 @@ class App:
         for key, var in self.vars.items():
             var.set(getattr(s, key))
         self.sens_scale.set(s.sensitivity)
+        self._set_duration(s.lock_duration_s)
         self._update_sens()
         for key in self.LIST_KEYS:
             t: tk.Text = getattr(self, f"txt_{key}")
@@ -340,6 +375,7 @@ class App:
             return
         s.sensitivity = max(1, min(5, int(s.sensitivity)))
         s.relapse_threshold = max(1, int(s.relapse_threshold))
+        s.lock_duration_s = relapse.clamp_duration(s.lock_duration_s)
         s.scan_interval_s = max(0.5, float(s.scan_interval_s))
         for key in self.LIST_KEYS:
             text = getattr(self, f"txt_{key}").get("1.0", "end")

@@ -104,7 +104,7 @@ class OverlayController(private val service: GuardService) {
         val today = Relapse.countSince(prefs, startOfDay())
         val left = (prefs.relapseThreshold - prefs.windowLog.size).coerceAtLeast(0)
         val info = if (prefs.lockEnabled)
-            "Heute: $today Vorfall/Vorfälle · noch $left bis zur Sperre (${prefs.lockDurationMin} Min.)"
+            "Heute: $today Vorfall/Vorfälle · noch $left bis zur Sperre (${LockDuration.format(prefs.lockDurationSec)})"
         else "Heute: $today Vorfall/Vorfälle"
         root.addView(text(info, 13f, color = Color.parseColor("#A8D5C8")))
 

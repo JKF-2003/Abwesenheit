@@ -31,7 +31,7 @@ object Relapse {
         if (d.counted) prefs.history = prefs.history.filter { now - it < HISTORY_MS } + now
         val lock = d.lock && prefs.lockEnabled
         prefs.windowLog = if (d.lock && !prefs.lockEnabled) emptyList() else d.log
-        if (lock) prefs.lockUntil = now + prefs.lockDurationMin * 60_000L
+        if (lock) prefs.lockUntil = now + prefs.lockDurationSec * 1000L
         return lock
     }
 

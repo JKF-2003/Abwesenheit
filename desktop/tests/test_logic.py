@@ -76,7 +76,7 @@ class TestRelapse:
         assert not relapse.register(store, "b", now=1100)
         assert relapse.register(store, "c", now=1200)
         assert relapse.is_locked(store, now=1300)
-        assert store.state.lock_until == pytest.approx(1200 + 60 * 60)
+        assert store.state.lock_until == pytest.approx(1200 + 3600)
         assert len(store.state.history) == 3
 
     def test_dedupe(self, tmp_path):
@@ -88,9 +88,27 @@ class TestRelapse:
 
     def test_persisted(self, tmp_path):
         store = Store(tmp_path)
-        store.settings.lock_duration_min = 15
+        store.settings.lock_duration_s = 15
         store.save_settings()
         relapse.register(store, "a", now=5)
         again = Store(tmp_path)
-        assert again.settings.lock_duration_min == 15
+        assert again.settings.lock_duration_s == 15
         assert again.state.history == [5]
+
+
+class TestDuration:
+    def test_slider_range_and_roundtrip(self):
+        assert relapse.duration_from_slider(0) == 1
+        assert relapse.duration_from_slider(relapse.SLIDER_MAX) == 86400
+        for sec in (1, 30, 60, 120, 180, 300, 600, 3600, 86400):
+            back = relapse.duration_from_slider(relapse.duration_to_slider(sec))
+            assert abs(back - sec) <= sec / 50 + 1
+
+    def test_format(self):
+        assert relapse.format_duration(45) == "45 Sek"
+        assert relapse.format_duration(600) == "10 Min"
+        assert relapse.format_duration(3725) == "1 Std 2 Min 5 Sek"
+
+    def test_old_minutes_setting_migrated(self, tmp_path):
+        (tmp_path / "settings.json").write_text('{"lock_duration_min": 10}', encoding="utf-8")
+        assert Store(tmp_path).settings.lock_duration_s == 600

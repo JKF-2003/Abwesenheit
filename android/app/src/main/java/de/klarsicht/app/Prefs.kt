@@ -39,7 +39,13 @@ class Prefs(context: Context) {
     val lockEnabled get() = sp.getBoolean(LOCK_ENABLED, true)
     val relapseThreshold get() = sp.getInt(RELAPSE_THRESHOLD, 3).coerceIn(1, 20)
     val relapseWindowMin get() = sp.getString(RELAPSE_WINDOW, "60")!!.toLongOrNull() ?: 60L
-    val lockDurationMin get() = sp.getString(LOCK_DURATION, "60")!!.toLongOrNull() ?: 60L
+    /** Sperrdauer in Sekunden. Übernimmt den Wert der alten Minuten-Einstellung. */
+    val lockDurationSec: Long
+        get() {
+            if (sp.contains(LOCK_DURATION_SEC)) return LockDuration.clamp(sp.getInt(LOCK_DURATION_SEC, 3600).toLong())
+            val oldMin = sp.getString(LOCK_DURATION_OLD, null)?.toLongOrNull()
+            return LockDuration.clamp(if (oldMin != null) oldMin * 60 else 3600L)
+        }
     val lockAllowedApps: Set<String> get() = sp.getStringSet(LOCK_ALLOWED_APPS, emptySet()) ?: emptySet()
 
     // --- DNS-Filter ------------------------------------------------------------------
@@ -86,7 +92,8 @@ class Prefs(context: Context) {
         const val LOCK_ENABLED = "lock_enabled"
         const val RELAPSE_THRESHOLD = "relapse_threshold"
         const val RELAPSE_WINDOW = "relapse_window"
-        const val LOCK_DURATION = "lock_duration"
+        const val LOCK_DURATION_OLD = "lock_duration" // früher: Minuten als Text
+        const val LOCK_DURATION_SEC = "lock_duration_sec"
         const val LOCK_ALLOWED_APPS = "lock_allowed_apps"
         const val DNS_ENABLED = "dns_enabled"
         const val DNS_UPSTREAM = "dns_upstream"

@@ -108,13 +108,9 @@
             app:title="…innerhalb von"
             app:useSimpleSummaryProvider="true" />
 
-        <ListPreference
-            app:defaultValue="60"
-            app:entries="@array/duration_labels"
-            app:entryValues="@array/duration_values"
-            app:key="lock_duration"
-            app:title="Dauer der Sperre"
-            app:useSimpleSummaryProvider="true" />
+        <de.klarsicht.app.DurationPreference
+            app:key="lock_duration_sec"
+            app:title="Dauer der Sperre" />
 
         <MultiSelectListPreference
             app:key="lock_allowed_apps"
