@@ -117,6 +117,12 @@
             app:summaryOff="Du tippst in WhatsApp selbst auf Senden"
             app:summaryOn="Klarsicht tippt in WhatsApp automatisch auf Senden"
             app:title="Automatisch senden" />
+
+        <Preference
+            app:dependency="report_enabled"
+            app:key="report_test"
+            app:summary="Öffnet den Meldebildschirm, ohne dass ein Rückfall gezählt wird"
+            app:title="Jetzt testen" />
     </PreferenceCategory>
 
     <PreferenceCategory app:title="Sperre bei Rückfällen">

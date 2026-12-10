@@ -62,7 +62,21 @@ class SettingsActivity : AppCompatActivity() {
                         ?.putString(Prefs.REPORT_NAME, name)
                         ?.apply()
                     findPreference<EditTextPreference>(Prefs.REPORT_NUMBER)?.text = number
-                    updateContactSummary()
+                    findPreference<Preference>("report_test")?.setOnPreferenceClickListener {
+                val prefs = Prefs(ctx)
+                when {
+                    WhatsAppReport.installedPackage(ctx) == null ->
+                        Toast.makeText(ctx, "WhatsApp ist nicht installiert", Toast.LENGTH_LONG).show()
+                    WhatsAppReport.normalizeNumber(prefs.reportNumber) == null ->
+                        Toast.makeText(ctx, "Bitte zuerst eine gültige Nummer eintragen", Toast.LENGTH_LONG).show()
+                    prefs.reportAutoSend && GuardService.instance == null ->
+                        Toast.makeText(ctx, "Für automatisches Senden muss die Bedienungshilfe aktiv sein",
+                            Toast.LENGTH_LONG).show().also { ReportActivity.start(ctx, "Test") }
+                    else -> ReportActivity.start(ctx, "Test – kein echter Rückfall")
+                }
+                true
+            }
+            updateContactSummary()
                 }
             }
         }

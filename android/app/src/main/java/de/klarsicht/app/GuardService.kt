@@ -331,29 +331,84 @@ class GuardService : AccessibilityService() {
 
     fun armAutoSend(pkg: String) {
         autoSendPkg = pkg
-        autoSendUntil = System.currentTimeMillis() + 20_000L
+        autoSendUntil = System.currentTimeMillis() + 25_000L
+        main.removeCallbacks(autoSendPoll)
+        main.postDelayed(autoSendPoll, 1500)
+    }
+
+    /** Prüft regelmäßig (nicht nur bei Ereignissen), ob der Senden-Knopf bereit ist. */
+    private val autoSendPoll = object : Runnable {
+        override fun run() {
+            val pkg = autoSendPkg ?: return
+            if (System.currentTimeMillis() > autoSendUntil) {
+                autoSendPkg = null
+                toast("Automatisch senden hat nicht geklappt – bitte in WhatsApp selbst auf Senden tippen.")
+                return
+            }
+            tryAutoSend(pkg)
+            if (autoSendPkg != null) main.postDelayed(this, 500)
+        }
+    }
+
+    private fun toast(text: String) = main.post {
+        android.widget.Toast.makeText(this, text, android.widget.Toast.LENGTH_LONG).show()
+    }
+
+    /** Sucht das Fenster von WhatsApp (auch wenn die Tastatur gerade aktiv ist). */
+    private fun whatsappRoot(pkg: String): android.view.accessibility.AccessibilityNodeInfo? {
+        try {
+            rootInActiveWindow?.takeIf { it.packageName?.toString() == pkg }?.let { return it }
+            for (w in windows) {
+                val r = w.root ?: continue
+                if (r.packageName?.toString() == pkg) return r
+            }
+        } catch (_: Throwable) {}
+        return null
+    }
+
+    /** Senden-Knopf finden: per View-ID, sonst über die Beschriftung („Senden“/„Send“). */
+    private fun findSendButton(root: android.view.accessibility.AccessibilityNodeInfo, pkg: String):
+        android.view.accessibility.AccessibilityNodeInfo? {
+        for (id in listOf("$pkg:id/send", "$pkg:id/send_btn", "$pkg:id/send_button")) {
+            root.findAccessibilityNodeInfosByViewId(id).firstOrNull { it.isVisibleToUser }?.let { return it }
+        }
+        val labels = setOf("senden", "send", "enviar", "envoyer", "invia", "verzenden", "gönder")
+        val queue = ArrayDeque<android.view.accessibility.AccessibilityNodeInfo>()
+        queue.add(root)
+        var visited = 0
+        while (queue.isNotEmpty() && visited < 1500) {
+            val n = queue.removeFirst()
+            visited++
+            val desc = (n.contentDescription ?: "").toString().trim().lowercase()
+            if (desc in labels && n.isVisibleToUser) return n
+            for (i in 0 until n.childCount) n.getChild(i)?.let { queue.add(it) }
+        }
+        return null
     }
 
     /** Tippt im geöffneten WhatsApp-Chat einmal auf „Senden“. */
     private fun tryAutoSend(pkg: String) {
-        if (System.currentTimeMillis() > autoSendUntil) {
-            autoSendPkg = null
-            return
-        }
-        val root = try { rootInActiveWindow } catch (_: Throwable) { null } ?: return
-        if (root.packageName?.toString() != pkg) return
+        if (System.currentTimeMillis() > autoSendUntil) return
+        val root = whatsappRoot(pkg) ?: return
         // Nur senden, wenn der vorausgefüllte Text im Eingabefeld steht
         val entry = root.findAccessibilityNodeInfosByViewId("$pkg:id/entry").firstOrNull()
         if (entry != null && entry.text.isNullOrBlank()) return
-        val send = root.findAccessibilityNodeInfosByViewId("$pkg:id/send").firstOrNull { it.isEnabled }
-            ?: return
+        var send = findSendButton(root, pkg) ?: return
+        // Falls nur ein Symbol darin gefunden wurde: zum klickbaren Elternelement hochgehen
+        var depth = 0
+        while (!send.isClickable && depth < 3) {
+            send = send.parent ?: break
+            depth++
+        }
         autoSendPkg = null
+        main.removeCallbacks(autoSendPoll)
         main.postDelayed({
-            send.performAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_CLICK)
-            Log.i(TAG, "Meldung gesendet")
+            val ok = send.performAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_CLICK)
+            Log.i(TAG, "Meldung gesendet: $ok")
+            if (!ok) toast("Bitte in WhatsApp selbst auf Senden tippen.")
             // Kurz danach greift die Sperre wieder (falls aktiv)
             main.postDelayed({ endReport(goHome = Relapse.isLocked(prefs)) }, 2500)
-        }, 500)
+        }, 400)
     }
 
     fun openDialer() {
