@@ -10,6 +10,14 @@ public class Sermon {
     public long durationMs;
     public String transcript = "";
     public String summaryJson = "";   // leer = noch nicht zusammengefasst
+    public String source = SOURCE_AUDIO;
+
+    static final String SOURCE_AUDIO = "audio";   // mitgeschriebene Predigt
+    static final String SOURCE_PHOTO = "photo";   // abfotografierter Text
+
+    boolean isPhoto() {
+        return SOURCE_PHOTO.equals(source);
+    }
 
     JSONObject toJson() throws JSONException {
         return new JSONObject()
@@ -17,7 +25,8 @@ public class Sermon {
                 .put("createdAt", createdAt)
                 .put("durationMs", durationMs)
                 .put("transcript", transcript)
-                .put("summaryJson", summaryJson);
+                .put("summaryJson", summaryJson)
+                .put("source", source);
     }
 
     static Sermon fromJson(JSONObject o) {
@@ -27,6 +36,7 @@ public class Sermon {
         s.durationMs = o.optLong("durationMs");
         s.transcript = o.optString("transcript");
         s.summaryJson = o.optString("summaryJson");
+        s.source = o.optString("source", SOURCE_AUDIO);
         return s;
     }
 
@@ -37,6 +47,6 @@ public class Sermon {
     String displayTitle() {
         Summary sm = summary();
         if (sm != null && !sm.titel.isEmpty()) return sm.titel;
-        return "Predigt vom " + Format.date(createdAt);
+        return (isPhoto() ? "Text vom " : "Predigt vom ") + Format.date(createdAt);
     }
 }

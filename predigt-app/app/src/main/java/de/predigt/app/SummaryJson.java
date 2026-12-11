@@ -48,5 +48,29 @@ final class SummaryJson {
         return b.toString().trim();
     }
 
+    /** Text zum Vorlesen: ganze Sätze, ohne Symbole. */
+    static String toSpeech(Summary s) {
+        StringBuilder b = new StringBuilder();
+        if (!s.titel.isEmpty()) b.append(s.titel).append(".\n\n");
+        if (!s.bibelstellen.isEmpty()) {
+            b.append("Bibelstellen: ").append(String.join(", ", s.bibelstellen)).append(".\n\n");
+        }
+        if (!s.kernaussage.isEmpty()) b.append("Die Kernaussage: ").append(s.kernaussage).append("\n\n");
+        String[] nth = {"Erstens", "Zweitens", "Drittens", "Viertens", "Fünftens", "Sechstens"};
+        for (int i = 0; i < s.hauptpunkte.size(); i++) {
+            Summary.Punkt p = s.hauptpunkte.get(i);
+            b.append(i < nth.length ? nth[i] : "Außerdem").append(": ").append(p.titel).append(". ")
+                    .append(p.text).append("\n\n");
+        }
+        if (!s.zusammenfassung.isEmpty()) b.append(s.zusammenfassung).append("\n\n");
+        if (!s.anwendung.isEmpty()) {
+            b.append("Für den Alltag:\n\n");
+            for (String a : s.anwendung) b.append(a).append("\n\n");
+        }
+        if (!s.zitat.isEmpty()) b.append("Zum Schluss ein Zitat: ").append(s.zitat);
+        // "Johannes 3,16" → "Johannes 3, Vers 16" klingt in der Sprachausgabe natürlicher
+        return b.toString().replaceAll("(\\d+),(\\d+)", "$1, Vers $2").trim();
+    }
+
     private SummaryJson() {}
 }

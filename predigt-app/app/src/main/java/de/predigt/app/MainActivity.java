@@ -37,7 +37,7 @@ public class MainActivity extends Activity {
                 if (v == null) v = LayoutInflater.from(getContext()).inflate(R.layout.item_sermon, parent, false);
                 Sermon s = getItem(pos);
                 ((TextView) v.findViewById(R.id.title)).setText(s.displayTitle());
-                String sub = Format.shortDate(s.createdAt);
+                String sub = (s.isPhoto() ? "📷 " : "🎙 ") + Format.shortDate(s.createdAt);
                 if (s.durationMs > 0) sub += " · " + Format.duration(s.durationMs);
                 if (s.summaryJson.isEmpty()) sub += " · noch nicht zusammengefasst";
                 ((TextView) v.findViewById(R.id.sub)).setText(sub);
@@ -53,6 +53,8 @@ public class MainActivity extends Activity {
 
         findViewById(R.id.btnNew).setOnClickListener(v ->
                 startActivity(new Intent(this, RecordActivity.class)));
+        findViewById(R.id.btnPhotoNew).setOnClickListener(v ->
+                startActivity(new Intent(this, RecordActivity.class).putExtra("photo", true)));
     }
 
     @Override

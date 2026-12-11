@@ -11,7 +11,7 @@
         android:layout_weight="1"
         android:gravity="center"
         android:padding="32dp"
-        android:text="Noch keine Predigten.\n\nTippe unten auf „Predigt aufnehmen“, lege das Handy während des Gottesdienstes hin – die App schreibt mit. Danach bekommst du eine Zusammenfassung und eine Grafik."
+        android:text="Noch keine Predigten.\n\n„Aufnehmen“: Handy während des Gottesdienstes hinlegen – die App schreibt mit.\n\n„Text fotografieren“: gedruckte Predigt, Andacht oder Bibeltext abfotografieren.\n\nDanach bekommst du eine Zusammenfassung und eine Grafik – und kannst dir alles vorlesen lassen."
         android:textColor="@color/muted"
         android:textSize="16sp" />
 
@@ -25,15 +25,36 @@
         android:dividerHeight="10dp"
         android:padding="14dp" />
 
-    <Button
-        android:id="@+id/btnNew"
+    <LinearLayout
         android:layout_width="match_parent"
-        android:layout_height="56dp"
-        android:layout_margin="16dp"
-        android:background="@drawable/btn_primary"
-        android:text="●  Predigt aufnehmen"
-        android:textAllCaps="false"
-        android:textColor="#FFFFFF"
-        android:textSize="18sp"
-        android:textStyle="bold" />
+        android:layout_height="wrap_content"
+        android:orientation="horizontal"
+        android:padding="16dp">
+
+        <Button
+            android:id="@+id/btnNew"
+            android:layout_width="0dp"
+            android:layout_height="56dp"
+            android:layout_marginEnd="6dp"
+            android:layout_weight="1"
+            android:background="@drawable/btn_primary"
+            android:text="●  Aufnehmen"
+            android:textAllCaps="false"
+            android:textColor="#FFFFFF"
+            android:textSize="17sp"
+            android:textStyle="bold" />
+
+        <Button
+            android:id="@+id/btnPhotoNew"
+            android:layout_width="0dp"
+            android:layout_height="56dp"
+            android:layout_marginStart="6dp"
+            android:layout_weight="1"
+            android:background="@drawable/btn_primary"
+            android:text="📷  Text fotografieren"
+            android:textAllCaps="false"
+            android:textColor="#FFFFFF"
+            android:textSize="17sp"
+            android:textStyle="bold" />
+    </LinearLayout>
 </LinearLayout>

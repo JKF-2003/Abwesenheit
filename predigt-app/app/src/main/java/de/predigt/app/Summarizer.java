@@ -18,12 +18,11 @@ final class Summarizer {
 
     static final String MODEL = "claude-opus-5-5";
 
-    private static final String SYSTEM = String.join("\n",
+    private static String system(boolean photo) {
+        return String.join("\n",
             "Du erstellst Predigt-Notizen für Gottesdienstbesucher.",
-            "Du bekommst das Transkript einer Predigt. Es stammt aus einer automatischen Spracherkennung:",
-            "Satzzeichen fehlen oft, Wörter (besonders Namen und Bibelstellen) können falsch erkannt sein,",
-            "und am Anfang oder Ende können Teile des Gottesdienstes stehen, die nicht zur Predigt gehören",
-            "(Begrüßung, Lieder, Ansagen) – lass diese weg.",
+            photo ? "Du bekommst einen Text." : "Du bekommst das Transkript einer Predigt.",
+            ChatPrompt.sourceNote(photo),
             "",
             "Regeln:",
             "- Gib wieder, was der Prediger gesagt hat. Erfinde keine Inhalte, Bibelstellen oder Zitate dazu.",
@@ -31,6 +30,7 @@ final class Summarizer {
             "- Schreibe auf Deutsch, klar und warm, ohne Floskeln. Kurze Sätze – die Notizen werden auch als Grafik gezeigt.",
             "- Wenn das Transkript zu kurz oder unverständlich ist, fasse zusammen, was erkennbar ist,",
             "  und sage das in der Zusammenfassung offen.");
+    }
 
     private final AnthropicClient client;
 
@@ -38,7 +38,7 @@ final class Summarizer {
         client = AnthropicOkHttpClient.builder().apiKey(apiKey).build();
     }
 
-    Summary summarize(String transcript) throws SummarizeException {
+    Summary summarize(String transcript, boolean photo) throws SummarizeException {
         StructuredMessageCreateParams<Summary> params = MessageCreateParams.builder()
                 .model(MODEL)
                 .maxTokens(16000L)
@@ -46,9 +46,10 @@ final class Summarizer {
                 // beantwortet automatisch ein passendes Ersatzmodell.
                 .addBeta(AnthropicBeta.SERVER_SIDE_FALLBACK_2026_07_01)
                 .fallbacksDefault()
-                .system(SYSTEM)
+                .system(system(photo))
                 .outputConfig(Summary.class)
-                .addUserMessage("<transkript>\n" + transcript.trim() + "\n</transkript>")
+                .addUserMessage((photo ? "<text>\n" : "<transkript>\n") + transcript.trim()
+                        + (photo ? "\n</text>" : "\n</transkript>"))
                 .build();
 
         StructuredMessage<Summary> msg;

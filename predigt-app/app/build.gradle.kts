@@ -10,8 +10,8 @@ android {
         applicationId = "de.predigt.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 3
-        versionName = "1.1.1"
+        versionCode = 4
+        versionName = "1.2"
     }
 
     buildTypes {
@@ -47,6 +47,8 @@ android {
 dependencies {
     implementation("com.anthropic:anthropic-java:3.16.0")
     implementation("androidx.core:core:1.13.1")
+    // Texterkennung auf dem Gerät (kostenlos; Modell kommt über Google-Play-Dienste, App bleibt klein)
+    implementation("com.google.android.gms:play-services-mlkit-text-recognition:19.0.1")
 
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.robolectric:robolectric:4.14.1")

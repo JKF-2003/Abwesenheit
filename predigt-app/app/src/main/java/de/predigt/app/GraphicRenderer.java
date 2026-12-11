@@ -32,10 +32,16 @@ final class GraphicRenderer {
 
     private final Summary s;
     private final long date;
+    private final String kicker;
 
     GraphicRenderer(Summary s, long date) {
+        this(s, date, "PREDIGT-NOTIZEN");
+    }
+
+    GraphicRenderer(Summary s, long date, String kicker) {
         this.s = s;
         this.date = date;
+        this.kicker = kicker;
     }
 
     Bitmap render() {
@@ -74,7 +80,7 @@ final class GraphicRenderer {
             c.drawRoundRect(new RectF(cx - 80, cy - 50, cx + 80, cy - 14), 8, 8, fill);
         }
         y = PAD;
-        drawText(c, layout("PREDIGT-NOTIZEN", kicker, INNER), PAD, y);
+        drawText(c, layout(this.kicker, kicker, INNER), PAD, y);
         y += 40 + 28;
         drawText(c, lTitle, PAD, y);
         y += lTitle.getHeight() + 24;

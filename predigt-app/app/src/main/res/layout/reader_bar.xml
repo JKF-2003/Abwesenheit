@@ -1,0 +1,54 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/readerBar"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:background="@color/primary"
+    android:gravity="center_vertical"
+    android:orientation="horizontal"
+    android:paddingStart="14dp"
+    android:paddingEnd="4dp"
+    android:visibility="gone">
+
+    <TextView
+        android:id="@+id/readerStatus"
+        android:layout_width="0dp"
+        android:layout_height="wrap_content"
+        android:layout_weight="1"
+        android:ellipsize="end"
+        android:maxLines="2"
+        android:textColor="#FFFFFF"
+        android:textSize="13sp" />
+
+    <Button
+        android:id="@+id/readerPrev"
+        style="@style/ReaderButton"
+        android:contentDescription="Zurück"
+        android:text="⏮" />
+
+    <Button
+        android:id="@+id/readerPlay"
+        style="@style/ReaderButton"
+        android:contentDescription="Abspielen oder pausieren"
+        android:text="⏸" />
+
+    <Button
+        android:id="@+id/readerNext"
+        style="@style/ReaderButton"
+        android:contentDescription="Weiter"
+        android:text="⏭" />
+
+    <Button
+        android:id="@+id/readerRate"
+        style="@style/ReaderButton"
+        android:layout_width="58dp"
+        android:contentDescription="Tempo"
+        android:text="1×"
+        android:textSize="15sp" />
+
+    <Button
+        android:id="@+id/readerClose"
+        style="@style/ReaderButton"
+        android:contentDescription="Vorlesen beenden"
+        android:text="✕" />
+</LinearLayout>

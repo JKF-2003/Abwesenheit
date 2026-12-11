@@ -9,6 +9,14 @@
         <intent>
             <action android:name="android.speech.RecognitionService" />
         </intent>
+        <!-- Sprachausgabe (Vorlesen) -->
+        <intent>
+            <action android:name="android.intent.action.TTS_SERVICE" />
+        </intent>
+        <!-- Kamera-App für Fotos von Texten -->
+        <intent>
+            <action android:name="android.media.action.IMAGE_CAPTURE" />
+        </intent>
         <!-- Claude-App öffnen (kostenlose Zusammenfassung per Kopieren/Einfügen) -->
         <package android:name="com.anthropic.claude" />
     </queries>
@@ -42,6 +50,11 @@
         <activity
             android:name=".EditSummaryActivity"
             android:windowSoftInputMode="adjustResize" />
+
+        <!-- Texterkennungs-Modell schon bei der Installation über die Play-Dienste laden -->
+        <meta-data
+            android:name="com.google.mlkit.vision.DEPENDENCIES"
+            android:value="ocr" />
 
         <provider
             android:name="androidx.core.content.FileProvider"

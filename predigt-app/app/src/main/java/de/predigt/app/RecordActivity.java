@@ -6,6 +6,8 @@ import android.app.AlertDialog;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.media.AudioManager;
+import android.net.Uri;
+import android.provider.MediaStore;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
@@ -14,13 +16,26 @@ import android.os.SystemClock;
 import android.speech.RecognitionListener;
 import android.speech.RecognizerIntent;
 import android.speech.SpeechRecognizer;
+import android.view.Menu;
+import android.view.MenuItem;
+import android.view.View;
 import android.view.WindowManager;
 import android.widget.Button;
 import android.widget.EditText;
 import android.widget.TextView;
 import android.widget.Toast;
 
+import androidx.core.content.FileProvider;
+
+import com.google.mlkit.vision.common.InputImage;
+import com.google.mlkit.vision.text.Text;
+import com.google.mlkit.vision.text.TextRecognition;
+import com.google.mlkit.vision.text.TextRecognizer;
+import com.google.mlkit.vision.text.latin.TextRecognizerOptions;
+
+import java.io.File;
 import java.util.ArrayList;
+import java.util.List;
 
 /**
  * Nimmt die Predigt auf, indem die Android-Spracherkennung fortlaufend neu gestartet wird.
@@ -28,7 +43,7 @@ import java.util.ArrayList;
  */
 public class RecordActivity extends Activity implements RecognitionListener {
 
-    private static final int REQ_MIC = 1;
+    private static final int REQ_MIC = 1, REQ_CAMERA = 2, REQ_GALLERY = 3;
     private static final int[] MUTED_STREAMS = {
             AudioManager.STREAM_MUSIC, AudioManager.STREAM_NOTIFICATION, AudioManager.STREAM_SYSTEM};
 
@@ -48,6 +63,8 @@ public class RecordActivity extends Activity implements RecognitionListener {
     private long baseDuration;    // Dauer aus früheren Abschnitten
     private int errorStreak;
     private boolean muted;
+    private ReaderBar readerBar;
+    private TextRecognizer ocr;
 
     private final Runnable tick = new Runnable() {
         @Override
@@ -67,8 +84,12 @@ public class RecordActivity extends Activity implements RecognitionListener {
         String id = getIntent().getStringExtra("id");
         if (id == null && savedInstanceState != null) id = savedInstanceState.getString("id");
         sermon = id != null ? store.load(id) : null;
-        if (sermon == null) sermon = store.create();
-        setTitle(sermon.displayTitle());
+        boolean isNew = sermon == null;
+        if (isNew) {
+            sermon = store.create();
+            if (getIntent().getBooleanExtra("photo", false)) sermon.source = Sermon.SOURCE_PHOTO;
+        }
+        setTitle(isNew && sermon.isPhoto() ? "Text fotografieren" : sermon.displayTitle());
 
         btnRec = findViewById(R.id.btnRec);
         timer = findViewById(R.id.timer);
@@ -86,8 +107,20 @@ public class RecordActivity extends Activity implements RecognitionListener {
             else startRecordingWithPermission();
         });
         findViewById(R.id.btnDone).setOnClickListener(v -> finishAndSummarize());
+        findViewById(R.id.btnPhoto).setOnClickListener(v -> takePhoto());
+        findViewById(R.id.btnGallery).setOnClickListener(v -> pickImages());
+        readerBar = new ReaderBar(this);
 
-        if (!SpeechRecognizer.isRecognitionAvailable(this)) {
+        if (sermon.isPhoto()) {
+            findViewById(R.id.recRow).setVisibility(View.GONE);
+            partial.setVisibility(View.GONE);
+            ((android.widget.Button) findViewById(R.id.btnPhoto)).setText("📷  Seite hinzufügen");
+            transcript.setHint("Hier erscheint der erkannte Text. Du kannst ihn bearbeiten, weitere Seiten "
+                    + "fotografieren oder ihn dir vorlesen lassen (⋮ oben rechts).");
+            if (isNew && savedInstanceState == null) takePhoto();
+        }
+
+        if (!sermon.isPhoto() && !SpeechRecognizer.isRecognitionAvailable(this)) {
             status.setText("Keine Spracherkennung auf diesem Gerät gefunden. Du kannst aber einen Text einfügen.");
             btnRec.setEnabled(false);
         }
@@ -119,6 +152,7 @@ public class RecordActivity extends Activity implements RecognitionListener {
     }
 
     private void startRecording() {
+        ReadAloud.get(this).pause();   // sonst schreibt das Mikrofon die eigene Vorlesestimme mit
         recording = true;
         errorStreak = 0;
         startedAt = SystemClock.elapsedRealtime();
@@ -300,6 +334,133 @@ public class RecordActivity extends Activity implements RecognitionListener {
         muted = mute;
     }
 
+    // ---------------------------------------------------------------- Fotos → Text
+
+    private void takePhoto() {
+        stopRecording();
+        try {
+            Intent i = new Intent(MediaStore.ACTION_IMAGE_CAPTURE)
+                    .putExtra(MediaStore.EXTRA_OUTPUT, photoUri())
+                    .addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION | Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            startActivityForResult(i, REQ_CAMERA);
+        } catch (Exception e) {
+            Toast.makeText(this, "Keine Kamera-App gefunden – nimm „Aus Galerie“.", Toast.LENGTH_LONG).show();
+        }
+    }
+
+    private Uri photoUri() {
+        File dir = new File(getCacheDir(), "shared");
+        //noinspection ResultOfMethodCallIgnored
+        dir.mkdirs();
+        return FileProvider.getUriForFile(this, getPackageName() + ".files", new File(dir, "seite.jpg"));
+    }
+
+    private void pickImages() {
+        stopRecording();
+        Intent i = new Intent(Intent.ACTION_GET_CONTENT)
+                .setType("image/*")
+                .addCategory(Intent.CATEGORY_OPENABLE)
+                .putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
+        try {
+            startActivityForResult(Intent.createChooser(i, "Bilder mit Text auswählen"), REQ_GALLERY);
+        } catch (Exception e) {
+            Toast.makeText(this, "Keine Galerie-App gefunden.", Toast.LENGTH_LONG).show();
+        }
+    }
+
+    @Override
+    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if (resultCode != RESULT_OK) return;
+        List<Uri> uris = new ArrayList<>();
+        if (requestCode == REQ_CAMERA) {
+            uris.add(photoUri());
+        } else if (requestCode == REQ_GALLERY && data != null) {
+            if (data.getClipData() != null) {
+                for (int i = 0; i < data.getClipData().getItemCount(); i++) uris.add(data.getClipData().getItemAt(i).getUri());
+            } else if (data.getData() != null) {
+                uris.add(data.getData());
+            }
+        }
+        recognize(uris, 0);
+    }
+
+    /** Erkennt den Text der Bilder nacheinander (Reihenfolge = Seitenreihenfolge). */
+    private void recognize(List<Uri> uris, int i) {
+        if (i >= uris.size()) {
+            status.setText(uris.size() > 1 ? uris.size() + " Seiten erkannt" : "Seite erkannt – weitere hinzufügen oder zusammenfassen");
+            return;
+        }
+        if (ocr == null) ocr = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS);
+        status.setText("Text wird erkannt … " + (uris.size() > 1 ? "(" + (i + 1) + "/" + uris.size() + ")" : ""));
+        InputImage img;
+        try {
+            img = InputImage.fromFilePath(this, uris.get(i));
+        } catch (Exception e) {
+            Toast.makeText(this, "Bild konnte nicht geöffnet werden.", Toast.LENGTH_LONG).show();
+            recognize(uris, i + 1);
+            return;
+        }
+        ocr.process(img)
+                .addOnSuccessListener(result -> {
+                    if (isDestroyed()) return;
+                    String t = OcrText.join(blocks(result));
+                    if (t.isEmpty()) {
+                        Toast.makeText(this, "Auf dem Bild wurde kein Text gefunden. Tipp: nah ran, gerade halten, gutes Licht.",
+                                Toast.LENGTH_LONG).show();
+                    } else {
+                        appendParagraph(t);
+                    }
+                    recognize(uris, i + 1);
+                })
+                .addOnFailureListener(e -> {
+                    if (isDestroyed()) return;
+                    String msg = String.valueOf(e.getMessage());
+                    Toast.makeText(this, msg.toLowerCase().contains("download")
+                            ? "Die Texterkennung wird gerade noch geladen (Google-Play-Dienste, Internet nötig). "
+                              + "Bitte in einer Minute nochmal versuchen."
+                            : "Texterkennung fehlgeschlagen: " + msg, Toast.LENGTH_LONG).show();
+                    recognize(uris, i + 1);
+                });
+    }
+
+    private static List<List<String>> blocks(Text result) {
+        List<List<String>> out = new ArrayList<>();
+        for (Text.TextBlock b : result.getTextBlocks()) {
+            List<String> lines = new ArrayList<>();
+            for (Text.Line l : b.getLines()) lines.add(l.getText());
+            out.add(lines);
+        }
+        return out;
+    }
+
+    private void appendParagraph(String t) {
+        String cur = transcript.getText().toString().trim();
+        transcript.setText(cur.isEmpty() ? t : cur + "\n\n" + t);
+        transcript.setSelection(transcript.length());
+        persist();
+    }
+
+    // ---------------------------------------------------------------- Vorlesen
+
+    @Override
+    public boolean onCreateOptionsMenu(Menu menu) {
+        menu.add(0, 1, 0, "🔊 Vorlesen").setShowAsAction(MenuItem.SHOW_AS_ACTION_IF_ROOM);
+        return true;
+    }
+
+    @Override
+    public boolean onOptionsItemSelected(MenuItem item) {
+        if (item.getItemId() == 1) {
+            stopRecording();
+            String t = transcript.getText().toString().trim();
+            if (t.isEmpty()) Toast.makeText(this, "Noch kein Text zum Vorlesen.", Toast.LENGTH_SHORT).show();
+            else readerBar.read(sermon.isPhoto() ? "Text" : "Mitschrift", t);
+            return true;
+        }
+        return super.onOptionsItemSelected(item);
+    }
+
     // ---------------------------------------------------------------- Speichern
 
     private void persist() {
@@ -344,6 +505,8 @@ public class RecordActivity extends Activity implements RecognitionListener {
     protected void onDestroy() {
         if (recording) stopRecording();
         setMuted(false);
+        if (readerBar != null) readerBar.release(isFinishing());
+        if (ocr != null) ocr.close();
         super.onDestroy();
     }
 

@@ -1,13 +1,16 @@
 # ✝️ Predigt-Notizen (Android)
 
-Eine Android-App, die eine Predigt **mitschreibt**, zusammenfasst und daraus eine
-**teilbare Grafik** macht – auf Wunsch komplett **kostenlos**.
+Eine Android-App, die eine Predigt **mitschreibt** oder einen Text **abfotografiert**, zusammenfasst,
+daraus eine **teilbare Grafik** macht und alles **vorliest** – auf Wunsch komplett **kostenlos**.
 
 ## So funktioniert's
 
 1. **Aufnehmen** – „Predigt aufnehmen“ → roter Knopf. Das Handy schreibt per Android-Spracherkennung
    fortlaufend mit. Der Bildschirm bleibt dabei an (Helligkeit runterdrehen spart Akku).
    Der Text wird laufend gespeichert und lässt sich bearbeiten oder per Einfügen ergänzen.
+   **Oder: Text fotografieren** – gedruckte Predigt, Andacht, Bibeltext, Gemeindebrief … Die Kamera öffnet
+   sich, der Text wird auf dem Handy erkannt (Google ML Kit, kostenlos). Mehrere Seiten: „Seite hinzufügen“
+   oder mehrere Bilder „Aus Galerie“ auswählen. Trennstriche am Zeilenende werden zusammengefügt.
 2. **Zusammenfassen** – du wählst, wie:
 
    | Weg | Kosten | So geht's |
@@ -22,7 +25,10 @@ Eine Android-App, die eine Predigt **mitschreibt**, zusammenfasst und daraus ein
 3. **Grafik** – daraus wird eine Infografik (1080 px breit) gezeichnet:
    Teilen (WhatsApp, Signal …), in der Galerie speichern (`Bilder/Predigten`) oder als Text kopieren.
 
-Alle Predigten bleiben in einer Liste gespeichert (lange drücken = löschen).
+4. **Vorlesen** – 🔊 oben rechts: die Zusammenfassung oder den ganzen Text (Mitschrift bzw. fotografierten
+   Text) mit der Sprachausgabe von Android. Pause, Abschnitt vor/zurück, Tempo 0,8× – 1,5×.
+
+Alle Predigten und Texte bleiben in einer Liste gespeichert (lange drücken = löschen).
 
 ## Einrichtung
 
@@ -41,6 +47,10 @@ Alle Predigten bleiben in einer Liste gespeichert (lange drücken = löschen).
   Die Erkennung startet nach Pausen automatisch neu – dabei kann einzelnes Gesagtes verloren gehen.
   Claude ist angewiesen, Erkennungsfehler (z. B. Bibelstellen) zu korrigieren, aber nichts zu erfinden.
 - Die App muss während der Aufnahme **im Vordergrund** bleiben (Android erlaubt sonst keinen Mikrofonzugriff).
+- **Texterkennung**: läuft auf dem Handy; das Modell lädt einmalig über die Google-Play-Dienste nach.
+  Am besten gerade von oben, nah und bei gutem Licht fotografieren.
+- **Vorlesen**: nutzt die Stimme aus Android-Einstellungen → „Text-in-Sprache“; die Sprache folgt der
+  Einstellung in der App. Während einer Aufnahme wird das Vorlesen pausiert.
 - **Datenschutz**: Der Text geht an die Spracherkennung des Handys (ggf. Google) und zur Zusammenfassung an
   Anthropic. Bitte nur aufnehmen, wo das erlaubt ist – viele Gemeinden freuen sich, wenn man kurz fragt.
 
@@ -57,7 +67,9 @@ cd predigt-app
 ```
 app/src/main/java/de/predigt/app/
   MainActivity       Liste der Predigten
-  RecordActivity     Aufnahme: Spracherkennung in Dauerschleife, Transkript-Editor
+  RecordActivity     Aufnahme (Spracherkennung in Dauerschleife) oder Fotos → Texterkennung, Text-Editor
+  OcrText            erkannte Zeilen → Fließtext (Silbentrennung zusammenfügen)
+  ReadAloud/ReaderBar  Vorlesen mit Pause, Springen und Tempo
   SermonActivity     Weg wählen, Zusammenfassung holen, Grafik/Text anzeigen, teilen, speichern
   EditSummaryActivity  Formular zum Korrigieren/Selbstschreiben
   ChatPrompt         kostenloser Weg: Anweisung für die Claude-App, Antwort tolerant einlesen

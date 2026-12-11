@@ -52,6 +52,7 @@ public class SermonActivity extends Activity {
     private EditText answer;
     private ImageView image;
     private Button tabGraphic, tabText;
+    private ReaderBar readerBar;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -79,6 +80,7 @@ public class SermonActivity extends Activity {
         tabGraphic = findViewById(R.id.tabGraphic);
         tabText = findViewById(R.id.tabText);
 
+        readerBar = new ReaderBar(this);
         tabGraphic.setOnClickListener(v -> setTab(true));
         tabText.setOnClickListener(v -> setTab(false));
         btnRetry.setOnClickListener(v -> show(MODE_CHOOSE));
@@ -129,6 +131,7 @@ public class SermonActivity extends Activity {
     @Override
     protected void onDestroy() {
         destroyed = true;
+        if (readerBar != null) readerBar.release(isFinishing());
         super.onDestroy();
     }
 
@@ -150,7 +153,7 @@ public class SermonActivity extends Activity {
 
     private void openChat() {
         ClipboardManager cm = getSystemService(ClipboardManager.class);
-        cm.setPrimaryClip(ClipData.newPlainText("Predigt", ChatPrompt.build(sermon.transcript)));
+        cm.setPrimaryClip(ClipData.newPlainText("Predigt", ChatPrompt.build(sermon.transcript, sermon.isPhoto())));
         Toast.makeText(this, "Text kopiert – in Claude einfügen und absenden", Toast.LENGTH_LONG).show();
         Intent app = getPackageManager().getLaunchIntentForPackage(CLAUDE_APP);
         if (app == null) app = new Intent(Intent.ACTION_VIEW, Uri.parse("https://claude.ai/new"));
@@ -236,9 +239,10 @@ public class SermonActivity extends Activity {
         progressText.setText("Claude fasst die Predigt zusammen …\nDas dauert meist unter einer Minute.");
 
         String transcript = sermon.transcript;
+        boolean photo = sermon.isPhoto();
         BG.execute(() -> {
             try {
-                Summary result = new Summarizer(key).summarize(transcript);
+                Summary result = new Summarizer(key).summarize(transcript, photo);
                 runOnUiThread(() -> {
                     if (destroyed) return;
                     setSummary(ChatPrompt.normalize(result));
@@ -263,7 +267,7 @@ public class SermonActivity extends Activity {
     private void showSummary() {
         setTitle(sermon.displayTitle());
         text.setText(SummaryJson.toPlainText(summary, sermon.createdAt));
-        graphic = new GraphicRenderer(summary, sermon.createdAt).render();
+        graphic = new GraphicRenderer(summary, sermon.createdAt, sermon.isPhoto() ? "NOTIZEN" : "PREDIGT-NOTIZEN").render();
         image.setImageBitmap(graphic);
         setTab(showGraphic);
     }
@@ -346,11 +350,29 @@ public class SermonActivity extends Activity {
         }
     }
 
+    // ---------------------------------------------------------------- Vorlesen
+
+    private void askWhatToRead() {
+        String full = sermon.isPhoto() ? "Ganzen Text" : "Ganze Mitschrift";
+        if (summary == null) {
+            readerBar.read(full, sermon.transcript);
+            return;
+        }
+        new AlertDialog.Builder(this)
+                .setTitle("Was soll vorgelesen werden?")
+                .setItems(new String[]{"Zusammenfassung", full}, (d, which) -> {
+                    if (which == 0) readerBar.read("Zusammenfassung", SummaryJson.toSpeech(summary));
+                    else readerBar.read(full, sermon.transcript);
+                })
+                .show();
+    }
+
     // ---------------------------------------------------------------- Menü
 
     @Override
     public boolean onCreateOptionsMenu(Menu menu) {
-        menu.add(0, 1, 0, "Transkript ansehen / bearbeiten");
+        menu.add(0, 5, 0, "🔊 Vorlesen").setShowAsAction(MenuItem.SHOW_AS_ACTION_IF_ROOM);
+        menu.add(0, 1, 0, sermon.isPhoto() ? "Text ansehen / Seiten hinzufügen" : "Transkript ansehen / bearbeiten");
         menu.add(0, 4, 0, "Bearbeiten");
         menu.add(0, 2, 0, "Neu zusammenfassen");
         menu.add(0, 3, 0, "Löschen");
@@ -369,6 +391,9 @@ public class SermonActivity extends Activity {
                 return true;
             case 4:
                 if (summary != null) openEditor(false);
+                return true;
+            case 5:
+                askWhatToRead();
                 return true;
             case 3:
                 new AlertDialog.Builder(this)

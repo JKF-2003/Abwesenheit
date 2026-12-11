@@ -13,12 +13,29 @@ import java.util.List;
  */
 final class ChatPrompt {
 
+    /** Beschreibung der Herkunft des Textes – für die Anweisung an Claude (Chat und API). */
+    static String sourceNote(boolean photo) {
+        return photo
+                ? String.join("\n",
+                    "Der Text wurde von Fotos abgeschrieben (automatische Texterkennung): Zeilenumbrüche, Trennstriche",
+                    "und einzelne Zeichen können falsch sein. Es kann eine Predigt, eine Andacht, ein Bibeltext oder ein",
+                    "anderer Text sein. Ist es keine Predigt, fasse ihn sinngemäß in denselben Feldern zusammen",
+                    "(\"prediger\" = Autor, falls genannt).")
+                : String.join("\n",
+                    "Das Transkript stammt aus einer automatischen Spracherkennung: Satzzeichen fehlen oft, Wörter",
+                    "(besonders Namen und Bibelstellen) können falsch erkannt sein, und am Anfang oder Ende können Teile",
+                    "des Gottesdienstes stehen, die nicht zur Predigt gehören – lass diese weg.");
+    }
+
     static String build(String transcript) {
+        return build(transcript, false);
+    }
+
+    static String build(String transcript, boolean photo) {
         return String.join("\n",
-                "Bitte erstelle Predigt-Notizen aus dem folgenden Transkript einer Predigt.",
-                "Das Transkript stammt aus einer automatischen Spracherkennung: Satzzeichen fehlen oft, Wörter",
-                "(besonders Namen und Bibelstellen) können falsch erkannt sein, und am Anfang oder Ende können Teile",
-                "des Gottesdienstes stehen, die nicht zur Predigt gehören – lass diese weg.",
+                photo ? "Bitte erstelle Notizen aus dem folgenden Text."
+                      : "Bitte erstelle Predigt-Notizen aus dem folgenden Transkript einer Predigt.",
+                sourceNote(photo),
                 "Gib wieder, was gesagt wurde, und erfinde nichts dazu. Korrigiere offensichtliche Erkennungsfehler",
                 "(z. B. 'Johannes drei sechzehn' → 'Johannes 3,16'). Schreibe auf Deutsch, klar und in kurzen Sätzen.",
                 "",
