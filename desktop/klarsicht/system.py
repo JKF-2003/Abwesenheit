@@ -149,7 +149,7 @@ def relaunch_as_admin() -> bool:
     import ctypes
 
     exe, args = _self_command()
-    rc = ctypes.windll.shell32.ShellExecuteW(None, "runas", exe, args, None, 1)
+    rc = ctypes.windll.shell32.ShellExecuteW(None, "runas", exe, f"{args} --neustart".strip(), None, 1)
     return rc > 32
 
 
@@ -217,3 +217,84 @@ def set_dpi_aware() -> None:
             ctypes.windll.user32.SetProcessDPIAware()
         except Exception:  # noqa: BLE001
             pass
+
+
+# ------------------------------------------------------------------ Deinstallations-Schutz
+
+WATCHDOG_TASK = "Klarsicht-Waechter"
+_mutex = None
+
+
+def single_instance(wait_s: float = 0) -> bool:
+    """True, wenn noch kein anderes Klarsicht läuft (nur Windows geprüft).
+    wait_s: so lange warten, bis eine vorherige Instanz beendet ist (Neustart als Administrator)."""
+    global _mutex
+    if not IS_WIN:
+        return True
+    import ctypes
+    import time
+
+    from ctypes import wintypes
+
+    k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    k32.CreateMutexW.restype = wintypes.HANDLE
+    k32.CreateMutexW.argtypes = [ctypes.c_void_p, wintypes.BOOL, wintypes.LPCWSTR]
+    deadline = time.time() + wait_s
+    while True:
+        handle = k32.CreateMutexW(None, False, "Local\\KlarsichtEinzelstart")
+        err = ctypes.get_last_error()
+        # 183 = existiert schon; kein Handle = gehört einem Prozess mit höheren Rechten
+        if handle and err != 183:
+            _mutex = handle
+            return True
+        if handle:
+            k32.CloseHandle(handle)
+        if time.time() >= deadline:
+            return False
+        time.sleep(0.5)
+
+
+def set_watchdog(enabled: bool) -> tuple[bool, str]:
+    """Aufgabe, die Klarsicht jede Minute neu startet, falls es beendet wurde (braucht Adminrechte)."""
+    if not IS_WIN:
+        return False, "Wächter gibt es nur unter Windows."
+    if not is_admin():
+        return False, "Wächter braucht Administratorrechte."
+    exe, args = _self_command()
+    cmd = f'"{exe}" {args} --hintergrund'.strip()
+    try:
+        if enabled:
+            subprocess.run(
+                ["schtasks", "/create", "/tn", WATCHDOG_TASK, "/tr", cmd, "/sc", "minute", "/mo", "1",
+                 "/rl", "highest", "/f"],
+                capture_output=True, check=True, creationflags=0x08000000,
+            )
+            return True, "Wächter eingerichtet"
+        subprocess.run(["schtasks", "/delete", "/tn", WATCHDOG_TASK, "/f"], capture_output=True,
+                       creationflags=0x08000000)
+        return True, "Wächter entfernt"
+    except Exception as e:  # noqa: BLE001
+        return False, f"Wächter fehlgeschlagen: {e}"
+
+
+def watchdog_installed() -> bool:
+    if not IS_WIN:
+        return False
+    try:
+        r = subprocess.run(["schtasks", "/query", "/tn", WATCHDOG_TASK], capture_output=True,
+                           creationflags=0x08000000)
+        return r.returncode == 0
+    except OSError:
+        return False
+
+
+def hold_files(folder: Path) -> list:
+    """Hält die Programmdateien geöffnet: Windows lässt geöffnete Dateien nicht löschen."""
+    handles = []
+    for p in folder.rglob("*"):
+        if p.is_file() and p.suffix in (".py", ".onnx", ".txt"):
+            try:
+                handles.append(open(p, "rb"))  # noqa: SIM115
+            except OSError:
+                pass
+    return handles

@@ -60,6 +60,9 @@ class Settings:
     report_autosend: bool = True
     # Sonstiges
     autostart: bool = False
+    # Deinstallations-Schutz
+    protect_enabled: bool = False
+    protect_cooldown_s: int = 24 * 3600
 
     @property
     def threshold(self) -> float:
@@ -74,6 +77,7 @@ class State:
     window_log: list[float] = field(default_factory=list)
     history: list[float] = field(default_factory=list)
     last_reason: str = ""
+    protect_requested_at: float = 0.0
 
 
 class Store:

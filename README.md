@@ -8,6 +8,7 @@ Klarsicht ist eine App für **Android** und **PC (Windows, Linux)**, die dir hil
 - ↪️ **Reaktion frei wählbar:** Hinweis mit deiner eigenen Nachricht, Umleitung in eine App deiner Wahl (Android) bzw. ein Programm/eine Webseite (PC) oder nur zum Startbildschirm.
 - 🔒 **Sperre bei Rückfällen:** Nach *X* Vorfällen innerhalb von *Y* Minuten wird das Gerät für *Z* Minuten gesperrt. Ausgewählte Apps bleiben nutzbar, Telefon/Notruf immer. X, Y und Z stellst du selbst ein.
 - 💬 **Vertrauensperson per WhatsApp (optional):** Nach jedem Rückfall fragt Klarsicht nach dem Grund und schickt „Ich wurde heute rückfällig. Grund: …“ an eine Person deiner Wahl. Auf Wunsch tippt Klarsicht selbst auf „Senden“. Bei einem Fehlalarm kannst du das Senden überspringen.
+- 🛡 **Deinstallations-Schutz (optional):** Klarsicht lässt sich nur nach einer selbst gewählten Wartezeit (1 Stunde bis 7 Tage) abschalten oder entfernen. Danach gibt es 60 Minuten Zeit dafür, dann greift der Schutz wieder. Die Vertrauensperson wird auf Wunsch informiert. Handy: Geräteadministrator + Bedienungshilfe verlassen die entsprechenden Einstellungsseiten. PC: Beenden gesperrt, Wächter-Aufgabe startet Klarsicht neu, Programmdateien sind gegen Löschen gesperrt. Ein Notausgang bleibt immer (abgesicherter Modus bzw. Administratorrechte).
 - 📊 Statistik: Vorfälle heute / 7 Tage, Zeit seit dem letzten Vorfall.
 
 ---

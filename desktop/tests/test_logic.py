@@ -128,3 +128,18 @@ class TestWhatsApp:
 
         assert build_message("", "") == "Ich wurde heute rückfällig."
         assert build_message("Ich wurde heute rückfällig.", "Stress") == "Ich wurde heute rückfällig.\nGrund: Stress"
+
+
+def test_protection_phases():
+    from klarsicht import protection as p
+
+    h = 3600
+    assert p.status(False, 0, 24 * h, 1000)[0] == "off"
+    assert p.status(True, 0, 24 * h, 1000)[0] == "active"
+    req = 10 * h
+    phase, rest = p.status(True, req, 24 * h, req + h)
+    assert phase == "pending" and rest == 23 * h and p.guarding(phase)
+    phase, _ = p.status(True, req, 24 * h, req + 24 * h + 1)
+    assert phase == "released" and not p.guarding(phase)
+    assert p.status(True, req, 24 * h, req + 25 * h + 1)[0] == "active"
+    assert p.format_remaining(90 * 60) == "1 Std 30 Min"

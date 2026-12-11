@@ -130,6 +130,7 @@ class GuardService : AccessibilityService() {
     override fun onAccessibilityEvent(event: AccessibilityEvent) {
         val pkg = event.packageName?.toString() ?: return
         if (pkg == autoSendPkg) tryAutoSend(pkg)
+        if (Protection.isSettingsLike(pkg) && guardSettings(pkg)) return
         when (event.eventType) {
             AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED -> {
                 if (pkg in ignoredPkgs) return
@@ -149,6 +150,47 @@ class GuardService : AccessibilityService() {
                     }
                 }
             }
+        }
+    }
+
+    // ---------------------------------------------------------------- Deinstallations-Schutz
+
+    private var lastProtectCheck = 0L
+    private var lastProtectToast = 0L
+
+    /** Verlässt Einstellungsseiten, auf denen man Klarsicht entfernen/abschalten könnte. */
+    private fun guardSettings(pkg: String): Boolean {
+        if (!::prefs.isInitialized) return false
+        val status = prefs.protection()
+        if (!status.guarding) return false
+        val now = System.currentTimeMillis()
+        if (now - lastProtectCheck < 300) return false
+        lastProtectCheck = now
+        val root = try { rootInActiveWindow } catch (_: Throwable) { null } ?: return false
+        val texts = ArrayList<String>()
+        collectTexts(root, texts, intArrayOf(0))
+        val marker = "ausschließlich auf deinem Handy" // Teil der Bedienungshilfe-Beschreibung
+        if (!Protection.isDangerousScreen(pkg, texts, getString(R.string.app_name), marker)) return false
+        performGlobalAction(GLOBAL_ACTION_BACK)
+        main.postDelayed({ performGlobalAction(GLOBAL_ACTION_HOME) }, 250)
+        if (now - lastProtectToast > 4000) {
+            lastProtectToast = now
+            toast(
+                if (status.phase == Protection.Phase.PENDING)
+                    "Klarsicht-Schutz: Freigabe läuft – noch ${Protection.formatRemaining(status.remainingMs)}"
+                else "Klarsicht ist geschützt. Zum Entfernen in Klarsicht „Freigabe anfordern“."
+            )
+        }
+        return true
+    }
+
+    private fun collectTexts(node: android.view.accessibility.AccessibilityNodeInfo, out: MutableList<String>, count: IntArray) {
+        if (count[0]++ > 600) return
+        node.text?.let { out += it.toString() }
+        node.contentDescription?.let { out += it.toString() }
+        for (i in 0 until node.childCount) {
+            val child = try { node.getChild(i) } catch (_: Throwable) { null } ?: continue
+            collectTexts(child, out, count)
         }
     }
 
@@ -369,6 +411,7 @@ class GuardService : AccessibilityService() {
 
     /** „Senden“ auf dem Meldebildschirm. */
     fun sendReport(reason: String) {
+        plainSend = false
         val number = WhatsAppReport.normalizeNumber(prefs.reportNumber)
         val pkg = WhatsAppReport.installedPackage(this)
         if (number == null || pkg == null) {
@@ -416,6 +459,18 @@ class GuardService : AccessibilityService() {
         autoSendPkg = null
         if (goHome) performGlobalAction(GLOBAL_ACTION_HOME)
         main.postDelayed({ enforceLock(currentPackage() ?: foregroundPkg) }, 400)
+    }
+
+    /** Nur eine Nachricht verschicken (z. B. Freigabe-Info), ohne Rückfall-Ablauf danach. */
+    @Volatile private var plainSend = false
+
+    fun sendPlainMessage(number: String, message: String): Boolean {
+        val pkg = WhatsAppReport.installedPackage(this) ?: return false
+        if (prefs.reportAutoSend) {
+            plainSend = true
+            armAutoSend(pkg)
+        }
+        return WhatsAppReport.open(this, number, message) != null
     }
 
     fun armAutoSend(pkg: String) {
@@ -524,7 +579,9 @@ class GuardService : AccessibilityService() {
                 " (${send.viewIdResourceName ?: send.contentDescription})"
             if (!ok) toast("Bitte in WhatsApp selbst auf Senden tippen.")
             // Kurz danach greift die Sperre wieder (falls aktiv)
-            main.postDelayed({ afterReportSent() }, 2500)
+            main.postDelayed({
+                if (plainSend) { plainSend = false; reportUntil = 0L } else afterReportSent()
+            }, 2500)
         }, 400)
     }
 

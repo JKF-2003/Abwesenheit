@@ -165,4 +165,34 @@ class WhatsAppReportTest {
         assertEquals("Ich wurde heute rückfällig.\nGrund: Stress",
             WhatsAppReport.buildMessage("Ich wurde heute rückfällig.", "Stress"))
     }
+
+    @Test
+    fun protectionPhases() {
+        val h = 3600_000L
+        assertEquals(Protection.Phase.OFF, Protection.status(false, 0, 24 * h, 1000).phase)
+        assertEquals(Protection.Phase.ACTIVE, Protection.status(true, 0, 24 * h, 1000).phase)
+        val req = 10 * h
+        val pending = Protection.status(true, req, 24 * h, req + h)
+        assertEquals(Protection.Phase.PENDING, pending.phase)
+        assertEquals(23 * h, pending.remainingMs)
+        assertTrue(pending.guarding)
+        val rel = Protection.status(true, req, 24 * h, req + 24 * h + 1)
+        assertEquals(Protection.Phase.RELEASED, rel.phase)
+        assertFalse(rel.guarding)
+        assertEquals(Protection.Phase.ACTIVE, Protection.status(true, req, 24 * h, req + 25 * h + 1).phase)
+    }
+
+    @Test
+    fun protectionScreens() {
+        val settings = "com.android.settings"
+        val marker = "ausschließlich auf deinem Handy"
+        assertTrue(Protection.isDangerousScreen(settings, listOf("Klarsicht", "Öffnen", "Stopp erzwingen", "Deinstallieren"), "Klarsicht", marker))
+        assertTrue(Protection.isDangerousScreen("com.google.android.packageinstaller", listOf("Klarsicht", "Möchtest du diese App deinstallieren?"), "Klarsicht", marker))
+        assertTrue(Protection.isDangerousScreen(settings, listOf("Die Analyse passiert ausschließlich auf deinem Handy"), "Klarsicht", marker))
+        // Andere App-Info-Seite oder Liste ohne gefährliche Knöpfe
+        assertFalse(Protection.isDangerousScreen(settings, listOf("WhatsApp", "Deinstallieren"), "Klarsicht", marker))
+        assertFalse(Protection.isDangerousScreen(settings, listOf("Apps", "Klarsicht", "WhatsApp", "Chrome"), "Klarsicht", marker))
+        // Keine Einstellungs-App (z. B. Chat über Klarsicht)
+        assertFalse(Protection.isDangerousScreen("com.whatsapp", listOf("Klarsicht deinstallieren?"), "Klarsicht", marker))
+    }
 }

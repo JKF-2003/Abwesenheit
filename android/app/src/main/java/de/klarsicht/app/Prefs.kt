@@ -67,6 +67,20 @@ class Prefs(context: Context) {
         set(v) = sp.edit().putBoolean(DNS_ENABLED, v).apply()
     val dnsUpstream get() = sp.getString(DNS_UPSTREAM, "1.1.1.3") ?: "1.1.1.3"
 
+    // --- Deinstallations-Schutz -------------------------------------------------------
+    var protectEnabled: Boolean
+        get() = sp.getBoolean(PROTECT_ENABLED, false)
+        set(v) = sp.edit().putBoolean(PROTECT_ENABLED, v).apply()
+    var protectRequestedAt: Long
+        get() = sp.getLong(PROTECT_REQUESTED_AT, 0L)
+        set(v) = sp.edit().putLong(PROTECT_REQUESTED_AT, v).apply()
+    var protectCooldownSec: Long
+        get() = sp.getLong(PROTECT_COOLDOWN, Protection.DEFAULT_COOLDOWN_SEC)
+        set(v) = sp.edit().putLong(PROTECT_COOLDOWN, v).apply()
+
+    fun protection(now: Long = System.currentTimeMillis()) =
+        Protection.status(protectEnabled, protectRequestedAt, protectCooldownSec * 1000, now)
+
     // --- Laufzeit-Zustand ----------------------------------------------------------
     var lockUntil: Long
         get() = sp.getLong(LOCK_UNTIL, 0L)
@@ -118,6 +132,9 @@ class Prefs(context: Context) {
         const val REPORT_AUTOSEND = "report_autosend"
         const val DNS_ENABLED = "dns_enabled"
         const val DNS_UPSTREAM = "dns_upstream"
+        const val PROTECT_ENABLED = "protect_enabled"
+        const val PROTECT_REQUESTED_AT = "protect_requested_at"
+        const val PROTECT_COOLDOWN = "protect_cooldown_sec"
         const val LOCK_UNTIL = "lock_until"
         const val WINDOW_LOG = "window_log"
         const val HISTORY = "history"

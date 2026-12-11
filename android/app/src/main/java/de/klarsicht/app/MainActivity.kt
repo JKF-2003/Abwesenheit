@@ -36,6 +36,24 @@ class MainActivity : AppCompatActivity() {
         refresh()
     }
 
+    /** Antwort auf „Geräteadministrator aktivieren“. */
+    private val adminConsent = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {
+        if (pendingEnable) {
+            pendingEnable = false
+            prefs.protectEnabled = true
+            prefs.protectRequestedAt = 0L
+            if (!AdminReceiver.isActive(this)) {
+                AlertDialog.Builder(this)
+                    .setTitle("Schutz eingeschaltet – aber schwächer")
+                    .setMessage("Ohne Geräteadministrator verhindert nur die Bedienungshilfe das Deinstallieren. " +
+                        "Du kannst ihn später über „Geräteadministrator aktivieren“ nachholen.")
+                    .setPositiveButton("OK", null).show()
+            }
+        }
+        refresh()
+    }
+    private var pendingEnable = false
+
     private val ticker = object : Runnable {
         override fun run() {
             refresh()
@@ -65,6 +83,11 @@ class MainActivity : AppCompatActivity() {
         }
         dnsSwitch.setOnCheckedChangeListener { _, checked ->
             if (updatingSwitch) return@setOnCheckedChangeListener
+            if (!checked && prefs.protection().guarding) {
+                android.widget.Toast.makeText(this, "Deinstallations-Schutz aktiv: erst Freigabe anfordern",
+                    android.widget.Toast.LENGTH_LONG).show()
+                refresh(); return@setOnCheckedChangeListener
+            }
             if (checked) {
                 val consent = VpnService.prepare(this)
                 if (consent != null) vpnConsent.launch(consent) else {
@@ -159,6 +182,8 @@ class MainActivity : AppCompatActivity() {
         findViewById<View>(R.id.batteryCard).visibility =
             if (pm.isIgnoringBatteryOptimizations(packageName)) View.GONE else View.VISIBLE
 
+        refreshProtection(running)
+
         val locked = Relapse.isLocked(prefs)
         findViewById<View>(R.id.lockCard).visibility = if (locked) View.VISIBLE else View.GONE
         if (locked) {
@@ -192,5 +217,143 @@ class MainActivity : AppCompatActivity() {
                 "(in ${LockDuration.format(prefs.relapseWindowMin * 60)})")
             if (prefs.lockEnabled) append("\nSperrdauer: ${LockDuration.format(prefs.lockDurationSec)}")
         }
+    }
+
+    // ---------------------------------------------------------------- Deinstallations-Schutz
+
+    private fun refreshProtection(running: Boolean) {
+        val st = prefs.protection()
+        val text = findViewById<TextView>(R.id.protectStatus)
+        val b1 = findViewById<Button>(R.id.protectButton)
+        val b2 = findViewById<Button>(R.id.protectButton2)
+        val wait = Protection.cooldownLabel(prefs.protectCooldownSec)
+        val admin = AdminReceiver.isActive(this)
+        b2.visibility = View.GONE
+        when (st.phase) {
+            Protection.Phase.OFF -> {
+                text.text = "Aus. Klarsicht lässt sich jederzeit deinstallieren oder abschalten.\n\n" +
+                    "Eingeschaltet geht das nur noch nach einer Wartezeit – so kannst du Klarsicht nicht " +
+                    "im schwachen Moment entfernen, aber jederzeit mit Abstand."
+                b1.text = "Schutz einschalten"
+                b1.setOnClickListener { enableProtection() }
+            }
+            Protection.Phase.ACTIVE -> {
+                text.text = buildString {
+                    append("🛡 Aktiv. Deinstallieren, Bedienungshilfe ausschalten, „Beenden erzwingen“ und " +
+                        "den Webseiten-Filter abschalten werden verhindert.\nWartezeit für eine Freigabe: $wait.")
+                    if (!running) append("\n\n⚠️ Die Bedienungshilfe läuft nicht – so greift der Schutz nur teilweise.")
+                    if (!admin) append("\n\n⚠️ Geräteadministrator ist nicht aktiv.")
+                }
+                b1.text = "Freigabe anfordern"
+                b1.setOnClickListener { requestRelease() }
+                if (!admin) {
+                    b2.visibility = View.VISIBLE
+                    b2.text = "Geräteadministrator aktivieren"
+                    b2.setOnClickListener { adminConsent.launch(AdminReceiver.requestIntent(this)) }
+                }
+            }
+            Protection.Phase.PENDING -> {
+                text.text = "⏳ Freigabe angefordert. Noch ${Protection.formatRemaining(st.remainingMs)}, dann " +
+                    "hast du 60 Minuten Zeit, Klarsicht zu deinstallieren oder den Schutz auszuschalten.\n" +
+                    "Bis dahin bleibt alles geschützt."
+                b1.text = "Anfrage abbrechen"
+                b1.setOnClickListener {
+                    prefs.protectRequestedAt = 0L
+                    refresh()
+                }
+            }
+            Protection.Phase.RELEASED -> {
+                text.text = "🔓 Freigegeben – noch ${Protection.formatRemaining(st.remainingMs)}. Danach ist der " +
+                    "Schutz automatisch wieder aktiv."
+                b1.text = "Klarsicht deinstallieren"
+                b1.setOnClickListener { uninstallNow() }
+                b2.visibility = View.VISIBLE
+                b2.text = "Nur Schutz ausschalten"
+                b2.setOnClickListener { disableProtection(); refresh() }
+            }
+        }
+    }
+
+    private fun enableProtection() {
+        var choice = Protection.COOLDOWN_CHOICES_SEC.indexOf(prefs.protectCooldownSec).coerceAtLeast(0)
+        AlertDialog.Builder(this)
+            .setTitle("Wartezeit bis zur Freigabe")
+            .setSingleChoiceItems(Protection.COOLDOWN_LABELS, choice) { _, which -> choice = which }
+            .setPositiveButton("Weiter") { _, _ ->
+                prefs.protectCooldownSec = Protection.COOLDOWN_CHOICES_SEC[choice]
+                AlertDialog.Builder(this)
+                    .setTitle("Deinstallations-Schutz einschalten?")
+                    .setMessage(
+                        "Danach kannst du Klarsicht nur noch so entfernen:\n\n" +
+                            "1. In Klarsicht „Freigabe anfordern“\n" +
+                            "2. ${Protection.cooldownLabel(prefs.protectCooldownSec)} warten\n" +
+                            "3. Innerhalb von 60 Minuten deinstallieren\n\n" +
+                            (if (prefs.reportReady) "Deine Vertrauensperson bekommt eine WhatsApp-Nachricht, wenn " +
+                                "du eine Freigabe anforderst.\n\n" else "") +
+                            "Im nächsten Schritt fragt Android, ob Klarsicht Geräteadministrator werden darf. " +
+                            "Das verhindert das Deinstallieren – weitere Admin-Rechte nutzt Klarsicht nicht.",
+                    )
+                    .setPositiveButton("Einschalten") { _, _ ->
+                        if (AdminReceiver.isActive(this)) {
+                            prefs.protectEnabled = true
+                            prefs.protectRequestedAt = 0L
+                            refresh()
+                        } else {
+                            pendingEnable = true
+                            adminConsent.launch(AdminReceiver.requestIntent(this))
+                        }
+                    }
+                    .setNegativeButton("Abbrechen", null)
+                    .show()
+            }
+            .setNegativeButton("Abbrechen", null)
+            .show()
+    }
+
+    private fun requestRelease() {
+        val wait = Protection.cooldownLabel(prefs.protectCooldownSec)
+        AlertDialog.Builder(this)
+            .setTitle("Freigabe anfordern?")
+            .setMessage("Nach $wait kannst du Klarsicht 60 Minuten lang deinstallieren oder den Schutz " +
+                "ausschalten. Du kannst die Anfrage jederzeit abbrechen.\n\n" +
+                "Bist du gerade in einem schwachen Moment? Dann warte lieber erst ab." +
+                if (prefs.reportReady) "\n\nDeine Vertrauensperson wird per WhatsApp informiert." else "")
+            .setPositiveButton("Anfordern") { _, _ ->
+                prefs.protectRequestedAt = System.currentTimeMillis()
+                notifyPartner(wait)
+                refresh()
+            }
+            .setNegativeButton("Abbrechen", null)
+            .show()
+    }
+
+    private fun notifyPartner(wait: String) {
+        if (!prefs.reportReady) return
+        val number = WhatsAppReport.normalizeNumber(prefs.reportNumber) ?: return
+        val msg = "Info von Klarsicht: Ich habe die Freigabe zum Deinstallieren angefordert. " +
+            "Sie wird in $wait wirksam."
+        val ok = GuardService.instance?.sendPlainMessage(number, msg)
+            ?: (WhatsAppReport.open(this, number, msg) != null)
+        if (!ok) android.widget.Toast.makeText(this, "WhatsApp konnte nicht geöffnet werden",
+            android.widget.Toast.LENGTH_LONG).show()
+    }
+
+    private fun disableProtection() {
+        AdminReceiver.remove(this)
+        prefs.protectEnabled = false
+        prefs.protectRequestedAt = 0L
+    }
+
+    private fun uninstallNow() {
+        if (prefs.protection().phase != Protection.Phase.RELEASED) return
+        disableProtection()
+        main.postDelayed({
+            try {
+                @Suppress("DEPRECATION")
+                startActivity(Intent(Intent.ACTION_UNINSTALL_PACKAGE, Uri.parse("package:$packageName")))
+            } catch (_: Throwable) {
+                startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName")))
+            }
+        }, 800)
     }
 }

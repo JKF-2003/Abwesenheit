@@ -8,9 +8,10 @@ import queue
 import time
 import tkinter as tk
 from datetime import datetime
+from pathlib import Path
 from tkinter import messagebox, ttk
 
-from klarsicht import APP_NAME, __version__, relapse, system, whatsapp
+from klarsicht import APP_NAME, __version__, protection, relapse, system, whatsapp
 from klarsicht.blocklist import apply_hosts, load_base_domains, normalize_host
 from klarsicht.config import DEFAULT_MESSAGE, Store, config_dir
 from klarsicht.guard import Guard
@@ -229,8 +230,10 @@ class Overlay:
 
 
 class App:
-    def __init__(self):
+    def __init__(self, background: bool = False):
         self.store = Store()
+        self._held_files: list = []
+        self._last_protect_fix = 0.0
         self.events: queue.Queue = queue.Queue()
         system.set_dpi_aware()
         self.root = tk.Tk()
@@ -249,6 +252,8 @@ class App:
         self.apply_system_settings(initial=True)
         self.root.after(200, self.poll)
         self.root.after(1000, self.periodic)
+        if background:
+            self.root.iconify()
 
     # ------------------------------------------------------------------- Aufbau
     def _build(self):
@@ -272,6 +277,7 @@ class App:
         self._tab_reaction()
         self._tab_lock()
         self._tab_whatsapp()
+        self._tab_protect()
 
         bar = ttk.Frame(self.root)
         bar.pack(fill="x", padx=10, pady=(0, 10))
@@ -474,6 +480,14 @@ class App:
                 items = [h for h in (normalize_host(x) for x in items) if h]
             setattr(s, key, items)
         s.redirect_message = self.txt_redirect_message.get("1.0", "end").strip() or DEFAULT_MESSAGE
+        if self.guarding():
+            blocked = [k for k in protection.GUARDED_SETTINGS if not getattr(s, k)]
+            for k in blocked:
+                setattr(s, k, True)
+            if blocked:
+                messagebox.showinfo(APP_NAME, "Deinstallations-Schutz aktiv: Erkennung, Webseiten-Sperre, Sperre und "
+                                              "Autostart bleiben an. Zum Ausschalten im Reiter „Schutz“ eine "
+                                              "Freigabe anfordern.")
         self.store.save_settings()
         self.apply_system_settings()
         self._load_into_form()
@@ -492,6 +506,197 @@ class App:
             notes.insert(0, "Gespeichert.")
         self.msg.configure(text="  ".join(notes))
         self.refresh()
+
+    # ------------------------------------------------------------------- Deinstallations-Schutz
+    def _tab_protect(self):
+        f = self._tab("Schutz")
+        ttk.Label(f, text="Deinstallations-Schutz", font=("Segoe UI", 13, "bold")).pack(anchor="w")
+        ttk.Label(f, wraplength=680, justify="left", text=(
+            "Eingeschaltet lässt sich Klarsicht nicht mehr spontan beenden, abschalten oder löschen – nur nach "
+            "einer Wartezeit. So entfernst du es nicht im schwachen Moment, aber jederzeit mit Abstand.\n\n"
+            "Was dann passiert: Beenden ist gesperrt, Erkennung/Webseiten-Sperre/Sperre/Autostart bleiben an, "
+            "ein Wächter startet Klarsicht jede Minute neu, falls es beendet wurde, die Programmdateien lassen "
+            "sich nicht löschen und die hosts-Sperre wird wiederhergestellt.")).pack(anchor="w", pady=(4, 10))
+        self.protect_status = ttk.Label(f, text="", font=("Segoe UI", 11, "bold"), wraplength=680, justify="left")
+        self.protect_status.pack(anchor="w", pady=(0, 8))
+        row = ttk.Frame(f)
+        row.pack(anchor="w")
+        ttk.Label(row, text="Wartezeit für eine Freigabe:").pack(side="left")
+        self.protect_choice = tk.StringVar()
+        self.protect_combo = ttk.Combobox(row, textvariable=self.protect_choice, state="readonly", width=24,
+                                          values=[t for _, t in protection.CHOICES])
+        self.protect_combo.pack(side="left", padx=6)
+        btns = ttk.Frame(f)
+        btns.pack(anchor="w", pady=10)
+        self.protect_btn1 = ttk.Button(btns, text="", command=lambda: None)
+        self.protect_btn1.pack(side="left")
+        self.protect_btn2 = ttk.Button(btns, text="", command=lambda: None)
+        self.protect_btn2.pack(side="left", padx=8)
+        ttk.Label(f, wraplength=680, justify="left", foreground="#666", text=(
+            "Notausgang: Mit Administratorrechten (Aufgabenplanung, Task-Manager, abgesicherter Modus) lässt sich "
+            "Klarsicht immer entfernen – der Schutz soll dich bremsen, nicht einsperren.")).pack(anchor="w", pady=(16, 0))
+
+    def protection_phase(self) -> tuple[str, float]:
+        return protection.of_store(self.store, time.time())
+
+    def guarding(self) -> bool:
+        return protection.guarding(self.protection_phase()[0])
+
+    def _refresh_protect(self):
+        phase, rest = self.protection_phase()
+        s = self.store.settings
+        wait = protection.label(s.protect_cooldown_s)
+        if not self.protect_choice.get() or phase != "off":
+            current = next((t for v, t in protection.CHOICES if v == s.protect_cooldown_s), protection.CHOICES[2][1])
+            self.protect_choice.set(current)
+        self.protect_combo.configure(state="readonly" if phase in ("off", "released") else "disabled")
+        b1, b2 = self.protect_btn1, self.protect_btn2
+        b2.pack_forget()
+        if phase == "off":
+            text = "Aus – Klarsicht lässt sich jederzeit beenden und entfernen."
+            b1.configure(text="Schutz einschalten", command=self.protect_enable)
+        elif phase == "active":
+            text = f"Aktiv. Wartezeit für eine Freigabe: {wait}."
+            if system.IS_WIN and not system.is_admin():
+                text += "\n⚠ Ohne Administratorrechte gibt es keinen Wächter und keine hosts-Sperre."
+            b1.configure(text="Freigabe anfordern", command=self.protect_request)
+        elif phase == "pending":
+            text = (f"Freigabe angefordert – noch {protection.format_remaining(rest)}. Danach hast du 60 Minuten "
+                    "Zeit, den Schutz auszuschalten oder Klarsicht zu entfernen.")
+            b1.configure(text="Anfrage abbrechen", command=self.protect_cancel)
+        else:
+            text = (f"Freigegeben – noch {protection.format_remaining(rest)}. Danach ist der Schutz automatisch "
+                    "wieder aktiv.")
+            b1.configure(text="Nur Schutz ausschalten", command=self.protect_disable)
+            b2.configure(text="Klarsicht vollständig entfernen", command=self.protect_uninstall)
+            b2.pack(side="left", padx=8)
+        self.protect_status.configure(text=text)
+
+    def _apply_protection(self):
+        """Bei aktivem Schutz: Wächter, Dateien festhalten, wichtige Schalter an, hosts wiederherstellen."""
+        guard = self.guarding()
+        s = self.store.settings
+        if guard:
+            if not self._held_files:
+                self._held_files = system.hold_files(Path(__file__).resolve().parent)
+            if time.time() - self._last_protect_fix > 60:
+                self._last_protect_fix = time.time()
+                changed = False
+                for key in protection.GUARDED_SETTINGS:
+                    if not getattr(s, key):
+                        setattr(s, key, True)
+                        changed = True
+                if changed:
+                    self.store.save_settings()
+                    self._load_into_form()
+                if system.is_admin():
+                    apply_hosts(load_base_domains() + s.custom_domains, True)
+                    if not system.watchdog_installed():
+                        system.set_watchdog(True)
+                        system.set_autostart(True)
+        elif self._held_files:
+            for h in self._held_files:
+                try:
+                    h.close()
+                except OSError:
+                    pass
+            self._held_files = []
+
+    def protect_enable(self):
+        s = self.store.settings
+        sec = next((v for v, t in protection.CHOICES if t == self.protect_choice.get()), protection.DEFAULT_COOLDOWN_S)
+        if system.IS_WIN and not system.is_admin():
+            if not messagebox.askyesno(APP_NAME, "Ohne Administratorrechte ist der Schutz schwach (kein Wächter, "
+                                                 "keine hosts-Sperre). Trotzdem einschalten?\n\nTipp: In der Übersicht "
+                                                 "„Als Administrator neu starten“."):
+                return
+        if not messagebox.askyesno(APP_NAME, (
+                f"Deinstallations-Schutz einschalten?\n\nDanach kannst du Klarsicht nur noch so beenden oder "
+                f"entfernen:\n1. Hier „Freigabe anfordern“\n2. {protection.label(sec)} warten\n"
+                f"3. Innerhalb von 60 Minuten ausschalten/entfernen"
+                + ("\n\nDeine Vertrauensperson bekommt eine WhatsApp-Nachricht, wenn du eine Freigabe anforderst."
+                   if self._report_ready() else ""))):
+            return
+        s.protect_enabled = True
+        s.protect_cooldown_s = sec
+        for key in protection.GUARDED_SETTINGS:
+            setattr(s, key, True)
+        self.store.state.protect_requested_at = 0.0
+        self.store.save_settings()
+        self.store.save_state()
+        notes = [system.set_autostart(True)[1]]
+        if system.IS_WIN:
+            notes.append(system.set_watchdog(True)[1])
+        self._last_protect_fix = 0.0
+        self._load_into_form()
+        self._apply_protection()
+        self.msg.configure(text="Schutz eingeschaltet. " + " · ".join(notes))
+        self.refresh()
+
+    def _report_ready(self) -> bool:
+        s = self.store.settings
+        return bool(s.report_enabled and whatsapp.normalize_number(s.report_number))
+
+    def protect_request(self):
+        wait = protection.label(self.store.settings.protect_cooldown_s)
+        if not messagebox.askyesno(APP_NAME, (
+                f"Freigabe anfordern?\n\nNach {wait} kannst du Klarsicht 60 Minuten lang ausschalten oder entfernen. "
+                "Du kannst die Anfrage jederzeit abbrechen.\n\nBist du gerade in einem schwachen Moment? Dann warte "
+                "lieber erst ab.")):
+            return
+        self.store.state.protect_requested_at = time.time()
+        self.store.save_state()
+        if self._report_ready():
+            s = self.store.settings
+            whatsapp.open_chat(whatsapp.normalize_number(s.report_number),
+                               "Info von Klarsicht: Ich habe die Freigabe zum Deinstallieren angefordert. "
+                               f"Sie wird in {wait} wirksam.", s.report_autosend)
+        self.refresh()
+
+    def protect_cancel(self):
+        self.store.state.protect_requested_at = 0.0
+        self.store.save_state()
+        self.refresh()
+
+    def protect_disable(self):
+        if self.protection_phase()[0] != "released":
+            return
+        self.store.settings.protect_enabled = False
+        self.store.state.protect_requested_at = 0.0
+        self.store.save_settings()
+        self.store.save_state()
+        system.set_watchdog(False)
+        self._apply_protection()
+        self.msg.configure(text="Schutz ausgeschaltet.")
+        self.refresh()
+
+    def protect_uninstall(self):
+        if self.protection_phase()[0] != "released":
+            return
+        if not messagebox.askyesno(APP_NAME, "Klarsicht vollständig entfernen?\n\nWächter, Autostart und "
+                                             "hosts-Sperre werden entfernt und Klarsicht beendet. Danach kannst du "
+                                             "den Klarsicht-Ordner löschen."):
+            return
+        self.protect_disable()
+        system.set_autostart(False)
+        apply_hosts([], False)
+        folder = Path(__file__).resolve().parent.parent
+        messagebox.showinfo(APP_NAME, f"Erledigt. Lösche jetzt den Ordner:\n{folder}\n\n"
+                                      f"Deine Einstellungen liegen in:\n{config_dir()}")
+        system.launch(str(folder))
+        self.quit(force=True)
+
+    def _show_requested(self):
+        """Ein zweiter Start (z. B. Doppelklick auf die .bat) holt das Fenster nach vorne."""
+        flag = config_dir() / "show.flag"
+        if flag.exists():
+            try:
+                flag.unlink()
+            except OSError:
+                pass
+            self.root.deiconify()
+            self.root.lift()
+            self.root.focus_force()
 
     # ------------------------------------------------------------------- Laufzeit
     def count_today(self) -> int:
@@ -526,8 +731,13 @@ class App:
             f"Bis zur Sperre: {len(st.window_log)} von {s.relapse_threshold} Vorfällen "
             f"(in {s.relapse_window_min} Min.)"))
         self.save_btn.configure(state="disabled" if locked else "normal")
+        self._refresh_protect()
 
     def periodic(self):
+        try:
+            self._apply_protection()
+        except Exception:  # noqa: BLE001
+            log.exception("Schutz-Wartung fehlgeschlagen")
         self.refresh()
         self.root.after(5000, self.periodic)
 
@@ -561,6 +771,7 @@ class App:
             pass
         if self.overlay.mode == "lock" and not relapse.is_locked(self.store):
             self.overlay.destroy()
+        self._show_requested()
 
     def on_incident(self, reason: str, lock_started: bool, counted: bool = False):
         s = self.store.settings
@@ -659,6 +870,9 @@ class App:
 
     def on_close(self):
         # Fenster schließen = im Hintergrund weiterlaufen
+        if self.guarding():
+            self.root.iconify()
+            return
         if messagebox.askyesno(APP_NAME, "Klarsicht im Hintergrund weiterlaufen lassen?\n\n"
                                          "„Nein“ beendet den Schutz vollständig."):
             self.root.iconify()
@@ -668,6 +882,10 @@ class App:
     def quit(self, force=False):
         if not force and relapse.is_locked(self.store):
             messagebox.showinfo(APP_NAME, "Während der Sperre kann Klarsicht nicht beendet werden.")
+            return
+        if not force and self.guarding():
+            messagebox.showinfo(APP_NAME, "Deinstallations-Schutz aktiv: Zum Beenden im Reiter „Schutz“ eine "
+                                          "Freigabe anfordern.")
             return
         self.guard.stop()
         self.root.destroy()
@@ -682,4 +900,14 @@ def main():
         format="%(asctime)s %(levelname)s %(message)s",
         handlers=[logging.FileHandler(config_dir() / "klarsicht.log", encoding="utf-8")],
     )
-    App().run()
+    import sys
+
+    background = "--hintergrund" in sys.argv
+    if not system.single_instance(wait_s=8 if "--neustart" in sys.argv else 0):
+        if not background:  # Doppelklick: laufendes Fenster nach vorne holen
+            try:
+                (config_dir() / "show.flag").write_text("1", encoding="utf-8")
+            except OSError:
+                pass
+        return
+    App(background=background).run()
