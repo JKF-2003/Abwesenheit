@@ -1,0 +1,90 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#2f6fde">
+<meta name="description" content="Programmieren lernen mit interaktiven Lektionen in Python, JavaScript, C, C++, Java, C#, Go und Rust.">
+<title>Code-Schule – Programmieren lernen</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icons/icon-192.png">
+<link rel="stylesheet" href="css/app.css">
+</head>
+<body>
+<header class="topbar">
+  <button class="iconbtn" id="backBtn" title="Zur Kursübersicht" hidden>‹</button>
+  <button class="iconbtn" id="menuBtn" title="Lektionen" hidden>☰</button>
+  <h1 id="title">🎓 Code-Schule</h1>
+  <div class="progress" id="progress" hidden><span id="progressText"></span><div class="bar"><div id="progressBar"></div></div></div>
+</header>
+
+<!-- Startseite: Kursauswahl -->
+<section id="home" class="home">
+  <div class="home-inner">
+    <h2>Was möchtest du lernen?</h2>
+    <p class="lead">Wähle eine Programmiersprache. Jede Lektion erklärt ein Thema, danach löst du eine Aufgabe – die App prüft deinen Code sofort.</p>
+    <div class="cards" id="cards"></div>
+    <details class="about">
+      <summary>Wie funktioniert die App?</summary>
+      <ul>
+        <li><b>JavaScript</b> und <b>Python</b> laufen direkt auf deinem Gerät – auch offline.</li>
+        <li><b>C, C++, Java, C#, Go und Rust</b> werden über den kostenlosen Online-Compiler <a href="https://wandbox.org" target="_blank" rel="noopener">Wandbox</a> übersetzt und ausgeführt. Dafür brauchst du eine Internetverbindung; dein Code wird dazu an Wandbox gesendet.</li>
+        <li>Dein Fortschritt und dein Code werden nur auf diesem Gerät gespeichert.</li>
+        <li>Tastenkürzel: <kbd>Strg</kbd>+<kbd>Enter</kbd> = Ausführen, <kbd>Strg</kbd>+<kbd>Shift</kbd>+<kbd>Enter</kbd> = Prüfen.</li>
+      </ul>
+      <button class="link danger" id="resetAll">Gesamten Fortschritt löschen</button>
+    </details>
+  </div>
+</section>
+
+<!-- Kursansicht -->
+<section id="course" class="course" hidden>
+  <nav id="nav" class="nav"></nav>
+  <div class="scrim" id="scrim"></div>
+  <div class="tabs" id="tabs">
+    <button data-tab="lesson" class="active">📖 Lektion</button>
+    <button data-tab="workspace">💻 Code</button>
+  </div>
+  <article class="lesson" id="lesson"></article>
+  <section class="workspace" id="workspace">
+    <div class="toolbar">
+      <button class="primary" id="checkBtn" title="Strg+Shift+Enter">✓ Prüfen</button>
+      <button id="runBtn" title="Strg+Enter">▶ Ausführen</button>
+      <button id="hintBtn">💡 Tipp</button>
+      <span class="spacer"></span>
+      <button id="solutionBtn" title="Lösung anzeigen">🔑</button>
+      <button id="resetBtn" title="Code zurücksetzen">↺</button>
+    </div>
+    <div class="editor-wrap">
+      <pre class="gutter" id="gutter" aria-hidden="true">1</pre>
+      <textarea id="editor" spellcheck="false" autocapitalize="off" autocomplete="off" autocorrect="off" wrap="off" aria-label="Code-Editor"></textarea>
+    </div>
+    <div class="keys" id="keys"></div>
+    <div class="io">
+      <div class="stdin" id="stdinBox">
+        <label for="stdin">Eingabe für „Ausführen“</label>
+        <textarea id="stdin" spellcheck="false" rows="2" placeholder="z. B. 3 4"></textarea>
+      </div>
+      <div class="output">
+        <div class="label">Ausgabe <span id="runnerInfo"></span></div>
+        <div class="verdict" id="verdict"></div>
+        <pre id="console"></pre>
+      </div>
+    </div>
+  </section>
+</section>
+
+<script src="courses/curriculum.js"></script>
+<script src="courses/javascript.js"></script>
+<script src="courses/python.js"></script>
+<script src="courses/c.js"></script>
+<script src="courses/cpp.js"></script>
+<script src="courses/java.js"></script>
+<script src="courses/csharp.js"></script>
+<script src="courses/go.js"></script>
+<script src="courses/rust.js"></script>
+<script src="js/runners.js"></script>
+<script src="js/app.js"></script>
+</body>
+</html>
