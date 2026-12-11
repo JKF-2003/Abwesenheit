@@ -27,6 +27,11 @@ android {
 
     testOptions {
         unitTests.isIncludeAndroidResources = true
+        unitTests.all {
+            // Robolectric lädt android-all selbst nach – ebenfalls über den Spiegel
+            it.systemProperty("robolectric.dependency.repo.url",
+                "https://maven-central.storage-download.googleapis.com/maven2/")
+        }
     }
 
     packaging {
