@@ -7,7 +7,10 @@
     "start": "electron .",
     "dist": "electron-builder --publish never"
   },
-  "author": "Code-Schule",
+  "author": {
+    "name": "Code-Schule",
+    "email": "code-schule@users.noreply.github.com"
+  },
   "license": "UNLICENSED",
   "devDependencies": {
     "electron": "^33.4.11",
@@ -91,9 +94,10 @@
         }
       ],
       "category": "Education",
-      "maintainer": "Code-Schule",
+      "maintainer": "Code-Schule <code-schule@users.noreply.github.com>",
       "artifactName": "Code-Schule-${version}-Linux.${ext}"
     },
     "publish": null
-  }
+  },
+  "homepage": "https://github.com/jkf-2003/abwesenheit"
 }
