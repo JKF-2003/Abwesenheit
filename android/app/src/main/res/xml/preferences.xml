@@ -132,6 +132,14 @@
             app:summaryOn="Klarsicht tippt in WhatsApp automatisch auf Senden"
             app:title="Automatisch senden" />
 
+        <SwitchPreferenceCompat
+            app:defaultValue="true"
+            app:dependency="report_enabled"
+            app:key="protect_notify"
+            app:summaryOff="Aus: Freigabe-Anfragen bleiben privat"
+            app:summaryOn="An: Die Person bekommt eine Nachricht, wenn du eine Freigabe zum Deinstallieren anforderst"
+            app:title="Auch bei Freigabe-Anfrage benachrichtigen" />
+
         <Preference
             app:dependency="report_enabled"
             app:key="report_test"

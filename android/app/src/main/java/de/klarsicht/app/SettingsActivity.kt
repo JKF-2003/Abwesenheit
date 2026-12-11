@@ -153,7 +153,7 @@ class SettingsActivity : AppCompatActivity() {
             updateContactSummary()
 
             // Deinstallations-Schutz: Kern-Schutz lässt sich nicht einfach ausschalten
-            for (key in listOf(Prefs.SCAN_ENABLED, Prefs.URL_CHECK, Prefs.LOCK_ENABLED)) {
+            for (key in listOf(Prefs.SCAN_ENABLED, Prefs.URL_CHECK, Prefs.LOCK_ENABLED, Prefs.PROTECT_NOTIFY)) {
                 findPreference<SwitchPreferenceCompat>(key)?.setOnPreferenceChangeListener { _, on ->
                     if (on == false && Prefs(ctx).protection().guarding) {
                         Toast.makeText(ctx, "Deinstallations-Schutz aktiv: Zum Ausschalten erst auf der " +

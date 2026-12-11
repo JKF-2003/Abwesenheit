@@ -399,6 +399,7 @@ class App:
         ttk.Label(f, text="Nachricht (dein Grund wird darunter angehängt):").pack(anchor="w", pady=(10, 0))
         ttk.Entry(f, textvariable=self._var("report_text"), width=60).pack(anchor="w")
         self._check(f, "report_autosend", "Automatisch senden (Windows: drückt in WhatsApp Enter)")
+        self._check(f, "protect_notify", "Auch benachrichtigen, wenn ich eine Freigabe zum Deinstallieren anfordere")
         ttk.Label(f, wraplength=680, justify="left", text=(
             "Nach einem Rückfall fragt Klarsicht nach dem Grund und öffnet WhatsApp (Desktop-App, sonst WhatsApp "
             "Web) mit der fertigen Nachricht. Bei einem Fehlalarm kannst du das Senden überspringen.")).pack(
@@ -463,6 +464,7 @@ class App:
             messagebox.showinfo(APP_NAME, "Während der Sperre lassen sich die Einstellungen nicht ändern.")
             return
         s = self.store.settings
+        notify_before = s.protect_notify
         try:
             for key, var in self.vars.items():
                 setattr(s, key, var.get())
@@ -484,9 +486,12 @@ class App:
             blocked = [k for k in protection.GUARDED_SETTINGS if not getattr(s, k)]
             for k in blocked:
                 setattr(s, k, True)
+            if notify_before and not s.protect_notify:  # Benachrichtigung nur mit Freigabe abschaltbar
+                s.protect_notify = True
+                blocked.append("protect_notify")
             if blocked:
-                messagebox.showinfo(APP_NAME, "Deinstallations-Schutz aktiv: Erkennung, Webseiten-Sperre, Sperre und "
-                                              "Autostart bleiben an. Zum Ausschalten im Reiter „Schutz“ eine "
+                messagebox.showinfo(APP_NAME, "Deinstallations-Schutz aktiv: Erkennung, Webseiten-Sperre, Sperre, "
+                                              "Autostart und die Benachrichtigung bei Freigabe-Anfragen bleiben an. Zum Ausschalten im Reiter „Schutz“ eine "
                                               "Freigabe anfordern.")
         self.store.save_settings()
         self.apply_system_settings()
@@ -636,7 +641,7 @@ class App:
 
     def _report_ready(self) -> bool:
         s = self.store.settings
-        return bool(s.report_enabled and whatsapp.normalize_number(s.report_number))
+        return bool(s.protect_notify and s.report_enabled and whatsapp.normalize_number(s.report_number))
 
     def protect_request(self):
         wait = protection.label(self.store.settings.protect_cooldown_s)

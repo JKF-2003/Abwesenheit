@@ -288,7 +288,7 @@ class MainActivity : AppCompatActivity() {
                             "1. In Klarsicht „Freigabe anfordern“\n" +
                             "2. ${Protection.cooldownLabel(prefs.protectCooldownSec)} warten\n" +
                             "3. Innerhalb von 60 Minuten deinstallieren\n\n" +
-                            (if (prefs.reportReady) "Deine Vertrauensperson bekommt eine WhatsApp-Nachricht, wenn " +
+                            (if (prefs.protectNotifyReady) "Deine Vertrauensperson bekommt eine WhatsApp-Nachricht, wenn " +
                                 "du eine Freigabe anforderst.\n\n" else "") +
                             "Im nächsten Schritt fragt Android, ob Klarsicht Geräteadministrator werden darf. " +
                             "Das verhindert das Deinstallieren – weitere Admin-Rechte nutzt Klarsicht nicht.",
@@ -317,7 +317,7 @@ class MainActivity : AppCompatActivity() {
             .setMessage("Nach $wait kannst du Klarsicht 60 Minuten lang deinstallieren oder den Schutz " +
                 "ausschalten. Du kannst die Anfrage jederzeit abbrechen.\n\n" +
                 "Bist du gerade in einem schwachen Moment? Dann warte lieber erst ab." +
-                if (prefs.reportReady) "\n\nDeine Vertrauensperson wird per WhatsApp informiert." else "")
+                if (prefs.protectNotifyReady) "\n\nDeine Vertrauensperson wird per WhatsApp informiert." else "")
             .setPositiveButton("Anfordern") { _, _ ->
                 prefs.protectRequestedAt = System.currentTimeMillis()
                 notifyPartner(wait)
@@ -328,7 +328,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun notifyPartner(wait: String) {
-        if (!prefs.reportReady) return
+        if (!prefs.protectNotifyReady) return
         val number = WhatsAppReport.normalizeNumber(prefs.reportNumber) ?: return
         val msg = "Info von Klarsicht: Ich habe die Freigabe zum Deinstallieren angefordert. " +
             "Sie wird in $wait wirksam."

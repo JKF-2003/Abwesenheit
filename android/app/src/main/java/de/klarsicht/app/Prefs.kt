@@ -78,6 +78,10 @@ class Prefs(context: Context) {
         get() = sp.getLong(PROTECT_COOLDOWN, Protection.DEFAULT_COOLDOWN_SEC)
         set(v) = sp.edit().putLong(PROTECT_COOLDOWN, v).apply()
 
+    /** Vertrauensperson bei einer Freigabe-Anfrage benachrichtigen? */
+    val protectNotify get() = sp.getBoolean(PROTECT_NOTIFY, true)
+    val protectNotifyReady get() = protectNotify && reportReady
+
     fun protection(now: Long = System.currentTimeMillis()) =
         Protection.status(protectEnabled, protectRequestedAt, protectCooldownSec * 1000, now)
 
@@ -134,6 +138,7 @@ class Prefs(context: Context) {
         const val DNS_UPSTREAM = "dns_upstream"
         const val PROTECT_ENABLED = "protect_enabled"
         const val PROTECT_REQUESTED_AT = "protect_requested_at"
+        const val PROTECT_NOTIFY = "protect_notify"
         const val PROTECT_COOLDOWN = "protect_cooldown_sec"
         const val LOCK_UNTIL = "lock_until"
         const val WINDOW_LOG = "window_log"

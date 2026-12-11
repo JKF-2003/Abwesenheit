@@ -63,6 +63,7 @@ class Settings:
     # Deinstallations-Schutz
     protect_enabled: bool = False
     protect_cooldown_s: int = 24 * 3600
+    protect_notify: bool = True  # Vertrauensperson bei Freigabe-Anfrage benachrichtigen
 
     @property
     def threshold(self) -> float:
