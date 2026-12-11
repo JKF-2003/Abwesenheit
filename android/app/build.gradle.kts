@@ -43,8 +43,8 @@ android {
         applicationId = "de.klarsicht.app"
         minSdk = 30 // Android 11: nötig für Screenshots über die Bedienungshilfe
         targetSdk = 35
-        versionCode = 12
-        versionName = "1.4.1"
+        versionCode = 13
+        versionName = "1.4.2"
         ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86_64") }
     }
 
