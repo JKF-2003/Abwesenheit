@@ -85,6 +85,22 @@ class Prefs(context: Context) {
     fun protection(now: Long = System.currentTimeMillis()) =
         Protection.status(protectEnabled, protectRequestedAt, protectCooldownSec * 1000, now)
 
+    // --- Einstellungs-Schutz (ohne Nachricht) ---------------------------------------------
+    var settingsWaitSec: Long
+        get() = sp.getLong(SETTINGS_WAIT, 0L)
+        set(v) = sp.edit().putLong(SETTINGS_WAIT, v).apply()
+    var settingsRequestedAt: Long
+        get() = sp.getLong(SETTINGS_REQUESTED_AT, 0L)
+        set(v) = sp.edit().putLong(SETTINGS_REQUESTED_AT, v).apply()
+
+    fun settingsProtection(now: Long = System.currentTimeMillis()) = Protection.status(
+        settingsWaitSec > 0, settingsRequestedAt, settingsWaitSec * 1000, now, Protection.SETTINGS_WINDOW_MS,
+    )
+
+    /** Dürfen Schutzfunktionen gerade ausgeschaltet werden? */
+    fun coreLocked(now: Long = System.currentTimeMillis()) =
+        Protection.coreLocked(protection(now), settingsProtection(now))
+
     // --- Laufzeit-Zustand ----------------------------------------------------------
     var lockUntil: Long
         get() = sp.getLong(LOCK_UNTIL, 0L)
@@ -139,6 +155,8 @@ class Prefs(context: Context) {
         const val PROTECT_ENABLED = "protect_enabled"
         const val PROTECT_REQUESTED_AT = "protect_requested_at"
         const val PROTECT_NOTIFY = "protect_notify"
+        const val SETTINGS_WAIT = "settings_wait_sec"
+        const val SETTINGS_REQUESTED_AT = "settings_requested_at"
         const val PROTECT_COOLDOWN = "protect_cooldown_sec"
         const val LOCK_UNTIL = "lock_until"
         const val WINDOW_LOG = "window_log"

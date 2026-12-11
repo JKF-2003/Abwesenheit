@@ -29,7 +29,28 @@ class SettingsActivity : AppCompatActivity() {
     override fun onResume() {
         super.onResume()
         // Während einer Sperre lassen sich die Einstellungen nicht ändern
-        if (Relapse.isLocked(Prefs(this))) finish()
+        val p = Prefs(this)
+        if (Relapse.isLocked(p) || p.settingsProtection().guarding) finish()
+        else scheduleClose(p)
+    }
+
+    private val closer = android.os.Handler(android.os.Looper.getMainLooper())
+
+    /** Einstellungs-Freigabe läuft ab → Einstellungen schließen. */
+    private fun scheduleClose(p: Prefs) {
+        closer.removeCallbacksAndMessages(null)
+        val st = p.settingsProtection()
+        if (st.phase == Protection.Phase.RELEASED) {
+            closer.postDelayed({
+                Toast.makeText(this, "Einstellungs-Freigabe abgelaufen", Toast.LENGTH_LONG).show()
+                finish()
+            }, st.remainingMs + 500)
+        }
+    }
+
+    override fun onDestroy() {
+        closer.removeCallbacksAndMessages(null)
+        super.onDestroy()
     }
 
     override fun onSupportNavigateUp(): Boolean {
@@ -155,9 +176,11 @@ class SettingsActivity : AppCompatActivity() {
             // Deinstallations-Schutz: Kern-Schutz lässt sich nicht einfach ausschalten
             for (key in listOf(Prefs.SCAN_ENABLED, Prefs.URL_CHECK, Prefs.LOCK_ENABLED, Prefs.PROTECT_NOTIFY)) {
                 findPreference<SwitchPreferenceCompat>(key)?.setOnPreferenceChangeListener { _, on ->
-                    if (on == false && Prefs(ctx).protection().guarding) {
-                        Toast.makeText(ctx, "Deinstallations-Schutz aktiv: Zum Ausschalten erst auf der " +
-                            "Startseite eine Freigabe anfordern.", Toast.LENGTH_LONG).show()
+                    val p = Prefs(ctx)
+                    val locked = if (key == Prefs.PROTECT_NOTIFY) p.protection().guarding else p.coreLocked()
+                    if (on == false && locked) {
+                        Toast.makeText(ctx, "Schutz aktiv: Zum Ausschalten erst auf der Startseite eine " +
+                            "Freigabe anfordern.", Toast.LENGTH_LONG).show()
                         false
                     } else true
                 }

@@ -64,6 +64,7 @@ class Settings:
     protect_enabled: bool = False
     protect_cooldown_s: int = 24 * 3600
     protect_notify: bool = True  # Vertrauensperson bei Freigabe-Anfrage benachrichtigen
+    settings_wait_s: int = 0  # Einstellungs-Schutz: 0 = aus
 
     @property
     def threshold(self) -> float:
@@ -79,6 +80,7 @@ class State:
     history: list[float] = field(default_factory=list)
     last_reason: str = ""
     protect_requested_at: float = 0.0
+    settings_requested_at: float = 0.0
 
 
 class Store:

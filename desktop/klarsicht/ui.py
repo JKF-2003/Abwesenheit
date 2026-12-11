@@ -488,6 +488,10 @@ class App:
         if relapse.is_locked(self.store):
             messagebox.showinfo(APP_NAME, "Während der Sperre lassen sich die Einstellungen nicht ändern.")
             return
+        if protection.guarding(self.settings_phase()[0]):
+            self._load_into_form()  # nicht übernommene Änderungen zurücksetzen
+            self.settings_request()
+            return
         s = self.store.settings
         notify_before = s.protect_notify
         try:
@@ -507,17 +511,19 @@ class App:
                 items = [h for h in (normalize_host(x) for x in items) if h]
             setattr(s, key, items)
         s.redirect_message = self.txt_redirect_message.get("1.0", "end").strip() or DEFAULT_MESSAGE
-        if self.guarding():
+        blocked = []
+        if self.core_locked():
             blocked = [k for k in protection.GUARDED_SETTINGS if not getattr(s, k)]
             for k in blocked:
                 setattr(s, k, True)
+        if self.guarding():
             if notify_before and not s.protect_notify:  # Benachrichtigung nur mit Freigabe abschaltbar
                 s.protect_notify = True
                 blocked.append("protect_notify")
-            if blocked:
-                messagebox.showinfo(APP_NAME, "Deinstallations-Schutz aktiv: Erkennung, Webseiten-Sperre, Sperre, "
-                                              "Autostart und die Benachrichtigung bei Freigabe-Anfragen bleiben an. Zum Ausschalten im Reiter „Schutz“ eine "
-                                              "Freigabe anfordern.")
+        if blocked:
+            messagebox.showinfo(APP_NAME, "Schutz aktiv: Erkennung, Webseiten-Sperre, Sperre, Autostart und die "
+                                          "Benachrichtigung bei Freigabe-Anfragen bleiben an. Zum Ausschalten im "
+                                          "Reiter „Schutz“ eine Freigabe anfordern.")
         self.store.save_settings()
         self.apply_system_settings()
         self._load_into_form()
@@ -562,6 +568,21 @@ class App:
         self.protect_btn1.pack(side="left")
         self.protect_btn2 = ttk.Button(btns, text="", command=lambda: None)
         self.protect_btn2.pack(side="left", padx=8)
+        ttk.Separator(f).pack(fill="x", pady=12)
+        ttk.Label(f, text="Einstellungs-Schutz (ohne Nachricht)", font=("Segoe UI", 13, "bold")).pack(anchor="w")
+        ttk.Label(f, wraplength=680, justify="left", text=(
+            "Vor jeder Änderung der Einstellungen musst du eine Wartezeit abwarten, danach sind sie 15 Minuten frei. "
+            "Erst dann lassen sich auch einzelne Schutzfunktionen ausschalten. Es wird niemand benachrichtigt.")).pack(
+            anchor="w", pady=(4, 6))
+        srow = ttk.Frame(f)
+        srow.pack(anchor="w")
+        ttk.Label(srow, text="Wartezeit:").pack(side="left")
+        self.settings_choice = tk.StringVar(value=protection.settings_label(self.store.settings.settings_wait_s))
+        ttk.Combobox(srow, textvariable=self.settings_choice, state="readonly", width=14,
+                     values=[t for _, t in protection.SETTINGS_CHOICES]).pack(side="left", padx=6)
+        ttk.Button(srow, text="Übernehmen", command=self.settings_wait_apply).pack(side="left")
+        self.settings_status = ttk.Label(f, text="", wraplength=680, justify="left")
+        self.settings_status.pack(anchor="w", pady=(6, 0))
         ttk.Label(f, wraplength=680, justify="left", foreground="#666", text=(
             "Notausgang: Mit Administratorrechten (Aufgabenplanung, Task-Manager, abgesicherter Modus) lässt sich "
             "Klarsicht immer entfernen – der Schutz soll dich bremsen, nicht einsperren.")).pack(anchor="w", pady=(16, 0))
@@ -571,6 +592,42 @@ class App:
 
     def guarding(self) -> bool:
         return protection.guarding(self.protection_phase()[0])
+
+    def settings_phase(self) -> tuple[str, float]:
+        return protection.settings_of_store(self.store, time.time())
+
+    def core_locked(self) -> bool:
+        return protection.core_locked(self.protection_phase()[0], self.settings_phase()[0])
+
+    def settings_request(self):
+        phase, rest = self.settings_phase()
+        wait = protection.settings_label(self.store.settings.settings_wait_s)
+        if phase == "pending":
+            if messagebox.askyesno(APP_NAME, f"Die Einstellungen sind in {protection.format_remaining(rest)} frei.\n\n"
+                                             "Anfrage abbrechen?"):
+                self.store.state.settings_requested_at = 0.0
+                self.store.save_state()
+        elif messagebox.askyesno(APP_NAME, f"Die Einstellungen sind geschützt.\n\nFreigabe anfordern? Nach {wait} "
+                                           "kannst du 15 Minuten lang alles ändern. Es wird niemand benachrichtigt."):
+            self.store.state.settings_requested_at = time.time()
+            self.store.save_state()
+        self.refresh()
+
+    def settings_wait_apply(self):
+        s = self.store.settings
+        sec = next((v for v, t in protection.SETTINGS_CHOICES if t == self.settings_choice.get()), 0)
+        phase = self.settings_phase()[0]
+        if sec < s.settings_wait_s and phase not in ("off", "released"):
+            messagebox.showinfo(APP_NAME, "Ausschalten oder verkürzen geht nur, während die Einstellungen frei sind. "
+                                          "Klicke unten auf „Änderung freischalten…“.")
+            self.settings_choice.set(protection.settings_label(s.settings_wait_s))
+            return
+        s.settings_wait_s = sec
+        self.store.state.settings_requested_at = 0.0
+        self.store.save_settings()
+        self.store.save_state()
+        self.msg.configure(text=f"Einstellungs-Schutz: {protection.settings_label(sec)}")
+        self.refresh()
 
     def _refresh_protect(self):
         phase, rest = self.protection_phase()
@@ -612,16 +669,9 @@ class App:
                 self._held_files = system.hold_files(Path(__file__).resolve().parent)
             if time.time() - self._last_protect_fix > 60:
                 self._last_protect_fix = time.time()
-                changed = False
-                for key in protection.GUARDED_SETTINGS:
-                    if not getattr(s, key):
-                        setattr(s, key, True)
-                        changed = True
-                if changed:
-                    self.store.save_settings()
-                    self._load_into_form()
                 if system.is_admin():
-                    apply_hosts(load_base_domains() + s.custom_domains, True)
+                    if s.hosts_blocking:
+                        apply_hosts(load_base_domains() + s.custom_domains, True)
                     if not system.watchdog_installed():
                         system.set_watchdog(True)
                         system.set_autostart(True)
@@ -761,7 +811,23 @@ class App:
             f"Ohne Vorfall seit: {clean}\n"
             f"Bis zur Sperre: {len(st.window_log)} von {s.relapse_threshold} Vorfällen "
             f"(in {s.relapse_window_min} Min.)"))
-        self.save_btn.configure(state="disabled" if locked else "normal")
+        sphase, srest = self.settings_phase()
+        if locked:
+            self.save_btn.configure(state="disabled", text="Speichern")
+        elif sphase == "active":
+            self.save_btn.configure(state="normal", text="Änderung freischalten…")
+        elif sphase == "pending":
+            self.save_btn.configure(state="normal", text=f"Frei in {protection.format_remaining(srest)}")
+        elif sphase == "released":
+            self.save_btn.configure(state="normal", text=f"Speichern (frei noch {protection.format_remaining(srest)})")
+        else:
+            self.save_btn.configure(state="normal", text="Speichern")
+        self.settings_status.configure(text={
+            "off": "Aus – Einstellungen lassen sich jederzeit ändern.",
+            "active": f"Aktiv – Wartezeit {protection.settings_label(self.store.settings.settings_wait_s)}.",
+            "pending": f"Freigabe angefordert – noch {protection.format_remaining(srest)}.",
+            "released": f"Einstellungen frei – noch {protection.format_remaining(srest)}.",
+        }[sphase])
         self._refresh_protect()
 
     def periodic(self):

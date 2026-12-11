@@ -23,13 +23,35 @@ object Protection {
         val guarding get() = phase == Phase.ACTIVE || phase == Phase.PENDING
     }
 
-    fun status(enabled: Boolean, requestedAt: Long, cooldownMs: Long, now: Long): Status {
+    /** Einstellungs-Schutz: Änderungen erst nach Wartezeit, dann 15 Minuten frei. Keine Nachricht. */
+    const val SETTINGS_WINDOW_MS = 15 * 60 * 1000L
+    val SETTINGS_CHOICES_SEC = longArrayOf(0, 60, 120, 300, 900, 3600, 6 * 3600, 24 * 3600)
+    val SETTINGS_LABELS = arrayOf(
+        "Aus", "1 Minute", "2 Minuten", "5 Minuten", "15 Minuten", "1 Stunde", "6 Stunden", "24 Stunden",
+    )
+
+    fun settingsLabel(sec: Long): String {
+        val i = SETTINGS_CHOICES_SEC.indexOf(sec)
+        return if (i >= 0) SETTINGS_LABELS[i] else LockDuration.format(sec)
+    }
+
+    /**
+     * Sind Abschalt-Änderungen (Erkennung aus, Filter aus …) gerade gesperrt?
+     * Gesperrt durch den Deinstallations- oder den Einstellungs-Schutz, frei während einer Einstellungs-Freigabe.
+     */
+    fun coreLocked(uninstall: Status, settings: Status): Boolean =
+        (uninstall.guarding || settings.guarding) && settings.phase != Phase.RELEASED
+
+    fun status(
+        enabled: Boolean, requestedAt: Long, cooldownMs: Long, now: Long,
+        windowMs: Long = RELEASE_WINDOW_MS,
+    ): Status {
         if (!enabled) return Status(Phase.OFF)
         if (requestedAt <= 0L || requestedAt > now) return Status(Phase.ACTIVE)
         val releaseAt = requestedAt + cooldownMs
         return when {
             now < releaseAt -> Status(Phase.PENDING, releaseAt - now)
-            now < releaseAt + RELEASE_WINDOW_MS -> Status(Phase.RELEASED, releaseAt + RELEASE_WINDOW_MS - now)
+            now < releaseAt + windowMs -> Status(Phase.RELEASED, releaseAt + windowMs - now)
             else -> Status(Phase.ACTIVE) // Freigabe verfallen
         }
     }

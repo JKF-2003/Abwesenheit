@@ -195,4 +195,23 @@ class WhatsAppReportTest {
         // Keine Einstellungs-App (z. B. Chat über Klarsicht)
         assertFalse(Protection.isDangerousScreen("com.whatsapp", listOf("Klarsicht deinstallieren?"), "Klarsicht", marker))
     }
+
+    @Test
+    fun settingsProtection() {
+        val m = 60_000L
+        val w = Protection.SETTINGS_WINDOW_MS
+        val off = Protection.status(false, 0, 0, 1000, w)
+        val active = Protection.status(true, 0, 5 * m, 1000, w)
+        val pending = Protection.status(true, 1000, 5 * m, 1000 + m, w)
+        val released = Protection.status(true, 1000, 5 * m, 1000 + 6 * m, w)
+        assertEquals(Protection.Phase.RELEASED, released.phase)
+        assertEquals(Protection.Phase.ACTIVE, Protection.status(true, 1000, 5 * m, 1000 + 21 * m, w).phase)
+        val uninstallOn = Protection.status(true, 0, 0, 1000)
+        val uninstallOff = Protection.status(false, 0, 0, 1000)
+        assertFalse(Protection.coreLocked(uninstallOff, off))
+        assertTrue(Protection.coreLocked(uninstallOn, off))
+        assertTrue(Protection.coreLocked(uninstallOff, active))
+        assertTrue(Protection.coreLocked(uninstallOn, pending))
+        assertFalse(Protection.coreLocked(uninstallOn, released))
+    }
 }

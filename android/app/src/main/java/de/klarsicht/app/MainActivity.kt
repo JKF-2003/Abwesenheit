@@ -73,7 +73,7 @@ class MainActivity : AppCompatActivity() {
             prefs.sp.edit().putBoolean(Prefs.REPORT_ENABLED, checked).apply()
             if (checked && WhatsAppReport.normalizeNumber(prefs.reportNumber) == null) {
                 android.widget.Toast.makeText(this, "Bitte zuerst die Person auswählen", android.widget.Toast.LENGTH_LONG).show()
-                startActivity(Intent(this, SettingsActivity::class.java))
+                openSettings()
             }
             refresh()
         }
@@ -90,12 +90,13 @@ class MainActivity : AppCompatActivity() {
         }
         findViewById<Button>(R.id.settingsButton).setOnClickListener {
             if (Relapse.isLocked(prefs)) return@setOnClickListener
-            startActivity(Intent(this, SettingsActivity::class.java))
+            openSettings()
         }
+        findViewById<Button>(R.id.settingsWaitButton).setOnClickListener { chooseSettingsWait() }
         dnsSwitch.setOnCheckedChangeListener { _, checked ->
             if (updatingSwitch) return@setOnCheckedChangeListener
-            if (!checked && prefs.protection().guarding) {
-                android.widget.Toast.makeText(this, "Deinstallations-Schutz aktiv: erst Freigabe anfordern",
+            if (!checked && prefs.coreLocked()) {
+                android.widget.Toast.makeText(this, "Schutz aktiv: erst eine Freigabe anfordern",
                     android.widget.Toast.LENGTH_LONG).show()
                 refresh(); return@setOnCheckedChangeListener
             }
@@ -202,6 +203,7 @@ class MainActivity : AppCompatActivity() {
             if (pm.isIgnoringBatteryOptimizations(packageName)) View.GONE else View.VISIBLE
 
         refreshProtection(running)
+        refreshSettingsProtection()
 
         val locked = Relapse.isLocked(prefs)
         findViewById<View>(R.id.lockCard).visibility = if (locked) View.VISIBLE else View.GONE
@@ -374,5 +376,81 @@ class MainActivity : AppCompatActivity() {
                 startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName")))
             }
         }, 800)
+    }
+
+    // ---------------------------------------------------------------- Einstellungs-Schutz (ohne Nachricht)
+
+    private fun refreshSettingsProtection() {
+        val st = prefs.settingsProtection()
+        val wait = Protection.settingsLabel(prefs.settingsWaitSec)
+        findViewById<TextView>(R.id.settingsProtectStatus).text = when (st.phase) {
+            Protection.Phase.OFF -> "Aus. Einstellungen lassen sich jederzeit ändern.\n\n" +
+                "Eingeschaltet musst du vor jeder Änderung eine Wartezeit abwarten – ohne dass jemand " +
+                "benachrichtigt wird."
+            Protection.Phase.ACTIVE -> "🔐 Aktiv. Zum Ändern auf „Einstellungen“ tippen und die Freigabe anfordern. " +
+                "Wartezeit: $wait, danach 15 Minuten frei."
+            Protection.Phase.PENDING -> "⏳ Einstellungs-Freigabe angefordert – noch " +
+                "${Protection.formatRemaining(st.remainingMs)}."
+            Protection.Phase.RELEASED -> "🔓 Einstellungen frei – noch ${Protection.formatRemaining(st.remainingMs)}. " +
+                "Jetzt lassen sich auch einzelne Schutzfunktionen ausschalten."
+        }
+        findViewById<Button>(R.id.settingsButton).text = when (st.phase) {
+            Protection.Phase.ACTIVE -> "Einstellungen (Freigabe nötig)"
+            Protection.Phase.PENDING -> "Einstellungen (frei in ${Protection.formatRemaining(st.remainingMs)})"
+            else -> "Einstellungen"
+        }
+    }
+
+    private fun openSettings() {
+        val st = prefs.settingsProtection()
+        val wait = Protection.settingsLabel(prefs.settingsWaitSec)
+        when (st.phase) {
+            Protection.Phase.OFF, Protection.Phase.RELEASED ->
+                startActivity(Intent(this, SettingsActivity::class.java))
+            Protection.Phase.ACTIVE -> AlertDialog.Builder(this)
+                .setTitle("Einstellungen sind geschützt")
+                .setMessage("Willst du etwas ändern? Nach $wait sind die Einstellungen 15 Minuten lang frei. " +
+                    "Es wird niemand benachrichtigt.")
+                .setPositiveButton("Freigabe anfordern") { _, _ ->
+                    prefs.settingsRequestedAt = System.currentTimeMillis()
+                    refresh()
+                }
+                .setNegativeButton("Abbrechen", null)
+                .show()
+            Protection.Phase.PENDING -> AlertDialog.Builder(this)
+                .setTitle("Freigabe läuft")
+                .setMessage("Die Einstellungen sind in ${Protection.formatRemaining(st.remainingMs)} frei.")
+                .setPositiveButton("OK", null)
+                .setNegativeButton("Anfrage abbrechen") { _, _ ->
+                    prefs.settingsRequestedAt = 0L
+                    refresh()
+                }
+                .show()
+        }
+    }
+
+    private fun chooseSettingsWait() {
+        val current = prefs.settingsWaitSec
+        val free = prefs.settingsProtection().phase.let { it == Protection.Phase.OFF || it == Protection.Phase.RELEASED }
+        var choice = Protection.SETTINGS_CHOICES_SEC.indexOf(current).coerceAtLeast(0)
+        AlertDialog.Builder(this)
+            .setTitle("Wartezeit für Einstellungen")
+            .setSingleChoiceItems(Protection.SETTINGS_LABELS, choice) { _, which -> choice = which }
+            .setPositiveButton("Übernehmen") { _, _ ->
+                val sec = Protection.SETTINGS_CHOICES_SEC[choice]
+                if (sec < current && !free) {
+                    AlertDialog.Builder(this)
+                        .setTitle("Verkürzen nicht möglich")
+                        .setMessage("Ausschalten oder verkürzen geht nur, während die Einstellungen frei sind. " +
+                            "Tippe auf „Einstellungen“ und fordere eine Freigabe an.")
+                        .setPositiveButton("OK", null).show()
+                } else {
+                    prefs.settingsWaitSec = sec
+                    prefs.settingsRequestedAt = 0L
+                    refresh()
+                }
+            }
+            .setNegativeButton("Abbrechen", null)
+            .show()
     }
 }

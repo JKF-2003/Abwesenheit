@@ -143,3 +143,16 @@ def test_protection_phases():
     assert phase == "released" and not p.guarding(phase)
     assert p.status(True, req, 24 * h, req + 25 * h + 1)[0] == "active"
     assert p.format_remaining(90 * 60) == "1 Std 30 Min"
+
+
+def test_settings_protection():
+    from klarsicht import protection as p
+
+    w = p.SETTINGS_WINDOW_S
+    assert p.status(True, 1000, 300, 1000 + 60, w)[0] == "pending"
+    assert p.status(True, 1000, 300, 1000 + 400, w)[0] == "released"
+    assert p.status(True, 1000, 300, 1000 + 300 + w + 1, w)[0] == "active"
+    assert not p.core_locked("off", "off")
+    assert p.core_locked("active", "off")
+    assert p.core_locked("off", "active")
+    assert not p.core_locked("active", "released")
