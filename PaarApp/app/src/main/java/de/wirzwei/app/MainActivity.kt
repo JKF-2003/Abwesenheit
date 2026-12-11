@@ -29,7 +29,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import de.wirzwei.app.data.AppState
 import de.wirzwei.app.data.Repository
-import de.wirzwei.app.location.CoupleSync
 import de.wirzwei.app.location.LocationShareService
 import de.wirzwei.app.ui.DaysScreen
 import de.wirzwei.app.ui.HomeScreen
@@ -63,9 +62,7 @@ private fun AppRoot() {
 
     // Falls die Freigabe an war (z. B. nach Neustart des Handys), Dienst wieder starten
     LaunchedEffect(s.sharingEnabled, s.coupleCode) {
-        if (s.sharingEnabled && s.coupleCode != null && !LocationShareService.running.value &&
-            CoupleSync.isConfigured(context)
-        ) runCatching { LocationShareService.start(context) }
+        if (s.sharingEnabled && s.coupleCode != null && !LocationShareService.running.value) runCatching { LocationShareService.start(context) }
     }
 
     var tab by rememberSaveable { mutableIntStateOf(0) }

@@ -30,6 +30,14 @@ class Repository(private val context: Context) {
         }
     }
 
+    /** Kennung dieses Handys – wird beim ersten Aufruf erzeugt. */
+    suspend fun deviceId(): String {
+        current().deviceId.takeIf { it.isNotBlank() }?.let { return it }
+        val id = java.util.UUID.randomUUID().toString().replace("-", "").take(16)
+        update { if (it.deviceId.isBlank()) it.copy(deviceId = id) else it }
+        return current().deviceId
+    }
+
     /** Merkt sich, welche Erinnerungen schon verschickt wurden (damit keine doppelt kommt). */
     suspend fun markNotified(key: String): Boolean {
         var isNew = false

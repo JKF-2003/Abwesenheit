@@ -52,16 +52,21 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
 import de.wirzwei.app.data.AppState
 import de.wirzwei.app.data.Repository
-import de.wirzwei.app.location.CoupleSync
+import de.wirzwei.app.location.LinkMessage
+import de.wirzwei.app.location.PairCrypto
+import de.wirzwei.app.location.PartnerLink
 import de.wirzwei.app.location.LocationShareService
 import de.wirzwei.app.location.SharedLocation
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.launch
 import org.osmdroid.tileprovider.tilesource.TileSourceFactory
 import org.osmdroid.util.GeoPoint
@@ -80,10 +85,6 @@ fun LocationScreen(state: AppState, onUpdate: ((AppState) -> AppState) -> Unit) 
     ) {
         Text("Wo seid ihr?", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold)
 
-        if (!CoupleSync.isConfigured(context)) {
-            NotConfiguredCard()
-            return@Column
-        }
         val code = state.coupleCode
         if (code == null) PairingSection(onPaired = { c -> onUpdate { it.copy(coupleCode = c) } })
         else PairedSection(state, code, onUpdate)
@@ -91,29 +92,8 @@ fun LocationScreen(state: AppState, onUpdate: ((AppState) -> AppState) -> Unit) 
 }
 
 @Composable
-private fun NotConfiguredCard() {
-    Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer)) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("Standortfreigabe noch nicht eingerichtet", fontWeight = FontWeight.SemiBold)
-            Text(
-                "Damit eure beiden Handys ihre Standorte austauschen können, braucht die App ein " +
-                    "kostenloses Firebase-Projekt. Lege dazu die Datei google-services.json in den " +
-                    "Ordner app/ und baue die App neu. Die genaue Anleitung steht in der README."
-            )
-            Text(
-                "Zähler und Erinnerungen funktionieren auch ohne.",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-        }
-    }
-}
-
-@Composable
 private fun ColumnScope.PairingSection(onPaired: (String) -> Unit) {
     val context = LocalContext.current
-    val scope = rememberCoroutineScope()
-    var busy by remember { mutableStateOf(false) }
     var input by remember { mutableStateOf("") }
     var error by remember { mutableStateOf<String?>(null) }
 
@@ -126,49 +106,39 @@ private fun ColumnScope.PairingSection(onPaired: (String) -> Unit) {
                     "3. Jeder entscheidet selbst, ob und wann er seinen Standort teilt – " +
                     "und kann es jederzeit wieder ausschalten."
             )
+            Text(
+                "Kein Konto nötig. Die Standorte werden mit eurem Code verschlüsselt, " +
+                    "nur eure beiden Handys können sie lesen.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
         }
     }
     Button(
-        enabled = !busy,
-        onClick = {
-            busy = true; error = null
-            scope.launch {
-                runCatching { CoupleSync.createCouple() }
-                    .onSuccess { onPaired(it) }
-                    .onFailure { error = it.message ?: "Fehler beim Erstellen" }
-                busy = false
-            }
-        },
+        onClick = { onPaired(PairCrypto.newCode()) },
         modifier = Modifier.fillMaxWidth().height(50.dp)
     ) { Text("Neuen Paar-Code erstellen") }
 
     Text("…oder den Code deines Partners eingeben:", style = MaterialTheme.typography.bodyMedium)
     OutlinedTextField(
-        input, { input = CoupleSync.normalize(it).take(8) },
-        label = { Text("Paar-Code") },
+        input, { input = it.uppercase().take(PairCrypto.CODE_LENGTH + 4); error = null },
+        label = { Text("Paar-Code (z. B. ABCD-EFGH-JKLM)") },
         singleLine = true,
         keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Characters),
         modifier = Modifier.fillMaxWidth()
     )
     OutlinedButton(
-        enabled = !busy && input.length == 8,
+        enabled = input.isNotBlank(),
         onClick = {
-            busy = true; error = null
-            scope.launch {
-                val ok = runCatching { CoupleSync.joinCouple(input) }.getOrDefault(false)
-                if (ok) {
-                    onPaired(input)
-                    Toast.makeText(context, "Ihr seid jetzt verbunden 💕", Toast.LENGTH_SHORT).show()
-                } else error = "Code ungültig oder schon vergeben."
-                busy = false
-            }
+            if (PairCrypto.isValid(input)) {
+                onPaired(PairCrypto.normalize(input))
+                Toast.makeText(context, "Code gespeichert 💕", Toast.LENGTH_SHORT).show()
+            } else error = "Der Code muss ${PairCrypto.CODE_LENGTH} Zeichen haben."
         },
         modifier = Modifier.fillMaxWidth()
     ) { Text("Verbinden") }
-    if (busy) CircularProgressIndicator(Modifier.align(Alignment.CenterHorizontally))
     error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
 }
-
 
 @Composable
 private fun ColumnScope.PairedSection(state: AppState, code: String, onUpdate: ((AppState) -> AppState) -> Unit) {
@@ -178,10 +148,22 @@ private fun ColumnScope.PairedSection(state: AppState, code: String, onUpdate: (
     val repo = remember { Repository.get(context) }
     var confirmDisconnect by remember { mutableStateOf(false) }
 
-    val couple by remember(code) { CoupleSync.observeCouple(code) }.collectAsState(initial = null to null)
-    val partnerLoc by remember(code) { CoupleSync.observePartner(code) }.collectAsState(initial = null)
+    val partner by PartnerLink.partner.collectAsState()
+    val connected by PartnerLink.connected.collectAsState()
     val myLoc by LocationShareService.myLocation.collectAsState()
-    val partnerJoined = couple.first != null && couple.second != null
+    val partnerLoc = partner?.location
+    val partnerJoined = partner != null
+    var connectError by remember { mutableStateOf(false) }
+
+    // Mit dem Server verbinden und "Ich bin da" melden (ohne Standort, solange nicht geteilt wird)
+    LaunchedEffect(code) {
+        withContext(Dispatchers.IO) {
+            connectError = runCatching {
+                PartnerLink.connect(code, repo.deviceId())
+                if (!repo.current().sharingEnabled) PartnerLink.publish(LinkMessage("hi", state.myName))
+            }.isFailure
+        }
+    }
 
     // Jede Minute neu rendern, damit "vor X Minuten" aktuell bleibt
     var tick by remember { mutableLongStateOf(System.currentTimeMillis()) }
@@ -204,8 +186,8 @@ private fun ColumnScope.PairedSection(state: AppState, code: String, onUpdate: (
         Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)) {
             Column(Modifier.padding(16.dp).fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("Euer Paar-Code", fontWeight = FontWeight.SemiBold)
-                Text(code.chunked(4).joinToString(" "), fontSize = 34.sp, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold)
-                Text("Gib diesen Code im Handy von ${state.partnerName} ein.", style = MaterialTheme.typography.bodySmall)
+                Text(PairCrypto.pretty(code), fontSize = 28.sp, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold)
+                Text("Gib diesen Code im Handy von ${state.partnerName} ein. Behalte ihn sonst für dich – wer ihn kennt, könnte mitlesen.", style = MaterialTheme.typography.bodySmall, textAlign = TextAlign.Center)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedButton(onClick = {
                         clipboard.setText(AnnotatedString(code))
@@ -214,7 +196,7 @@ private fun ColumnScope.PairedSection(state: AppState, code: String, onUpdate: (
                     Button(onClick = {
                         context.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).apply {
                             type = "text/plain"
-                            putExtra(Intent.EXTRA_TEXT, "Unser Paar-Code für Wir Zwei: $code 💕")
+                            putExtra(Intent.EXTRA_TEXT, "Unser Paar-Code für Wir Zwei: ${PairCrypto.pretty(code)} 💕")
                         }, "Code teilen"))
                     }) { Text("Teilen") }
                 }
@@ -226,11 +208,21 @@ private fun ColumnScope.PairedSection(state: AppState, code: String, onUpdate: (
         }
     }
 
+    if (connectError || !connected) {
+        Text(
+            if (connectError) "⚠️ Keine Verbindung zum Server – prüfe dein Internet. Die App versucht es weiter."
+            else "Verbinde…",
+            style = MaterialTheme.typography.bodySmall,
+            color = if (connectError) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant
+        )
+    }
+
     // Karte
     Card(shape = RoundedCornerShape(24.dp)) {
         OsmMap(
             me = myLoc,
             partner = partnerLoc,
+            partnerName = partner?.name?.ifBlank { null } ?: state.partnerName,
             myName = state.myName,
             modifier = Modifier.fillMaxWidth().height(320.dp).clip(RoundedCornerShape(24.dp))
         )
@@ -240,15 +232,16 @@ private fun ColumnScope.PairedSection(state: AppState, code: String, onUpdate: (
     Card {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             val p = partnerLoc
+            val partnerName = partner?.name?.ifBlank { null } ?: state.partnerName
             if (p == null) {
-                Text("📍 ${state.partnerName}", fontWeight = FontWeight.SemiBold)
+                Text("📍 $partnerName", fontWeight = FontWeight.SemiBold)
                 Text(
-                    if (partnerJoined) "${state.partnerName} teilt den Standort gerade nicht."
-                    else "Noch nicht verbunden.",
+                    if (partnerJoined) "$partnerName ist verbunden, teilt den Standort aber gerade nicht."
+                    else "Noch nicht verbunden – $partnerName muss den Code in der eigenen App eingeben.",
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             } else {
-                Text("📍 ${p.name.ifBlank { state.partnerName }}", fontWeight = FontWeight.SemiBold)
+                Text("📍 $partnerName", fontWeight = FontWeight.SemiBold)
                 Text("Aktualisiert ${relativeTime(p.timestamp, tick)} · Genauigkeit ±${p.accuracy.toInt()} m")
                 myLoc?.let { me ->
                     val out = FloatArray(1)
@@ -256,7 +249,7 @@ private fun ColumnScope.PairedSection(state: AppState, code: String, onUpdate: (
                     Text("Entfernung zu dir: ${formatDistance(out[0])}", fontWeight = FontWeight.Medium)
                 }
                 OutlinedButton(onClick = {
-                    val uri = Uri.parse("geo:${p.lat},${p.lng}?q=${p.lat},${p.lng}(${Uri.encode(p.name.ifBlank { state.partnerName })})")
+                    val uri = Uri.parse("geo:${p.lat},${p.lng}?q=${p.lat},${p.lng}(${Uri.encode(partnerName)})")
                     runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, uri)) }
                 }) { Text("In Karten-App öffnen") }
             }
@@ -298,7 +291,7 @@ private fun ColumnScope.PairedSection(state: AppState, code: String, onUpdate: (
 
     if (partnerJoined) {
         Text(
-            "Paar-Code: $code",
+            "Paar-Code: ${PairCrypto.pretty(code)}",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
@@ -317,9 +310,14 @@ private fun ColumnScope.PairedSection(state: AppState, code: String, onUpdate: (
                 TextButton(onClick = {
                     confirmDisconnect = false
                     scope.launch {
-                        LocationShareService.stop(context)
-                        runCatching { CoupleSync.removeMyLocation(code) }
                         repo.update { it.copy(coupleCode = null, sharingEnabled = false) }
+                        LocationShareService.stop(context)
+                        withContext(Dispatchers.IO) {
+                            runCatching {
+                                PartnerLink.publishBlocking(null) // eigene Daten vom Server löschen
+                                PartnerLink.disconnect()
+                            }
+                        }
                     }
                 }) { Text("Trennen") }
             },
@@ -329,7 +327,7 @@ private fun ColumnScope.PairedSection(state: AppState, code: String, onUpdate: (
 }
 
 @Composable
-private fun OsmMap(me: Location?, partner: SharedLocation?, myName: String, modifier: Modifier) {
+private fun OsmMap(me: Location?, partner: SharedLocation?, partnerName: String, myName: String, modifier: Modifier) {
     val context = LocalContext.current
     var centeredOnce by remember { mutableStateOf(false) }
     val mapView = remember {
@@ -361,15 +359,20 @@ private fun OsmMap(me: Location?, partner: SharedLocation?, myName: String, modi
             points += gp
             map.overlays.add(Marker(map).apply {
                 position = gp
-                title = it.name.ifBlank { "Partner" }
+                title = partnerName
                 snippet = "± ${it.accuracy.toInt()} m"
                 setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_BOTTOM)
             })
         }
         if (!centeredOnce && points.isNotEmpty()) {
             centeredOnce = true
-            map.controller.setZoom(15.0)
-            map.controller.setCenter(partner?.let { GeoPoint(it.lat, it.lng) } ?: points.first())
+            if (points.size == 2) {
+                map.zoomToBoundingBox(org.osmdroid.util.BoundingBox.fromGeoPoints(points).increaseByScale(1.6f), false)
+                if (map.zoomLevelDouble > 16.0) map.controller.setZoom(16.0)
+            } else {
+                map.controller.setZoom(15.0)
+                map.controller.setCenter(points.first())
+            }
         }
         map.invalidate()
     })

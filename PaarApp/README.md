@@ -8,11 +8,14 @@ Eine Android-App (Kotlin + Jetpack Compose), die
 
 ## Standortfreigabe – wie sie funktioniert
 
-- Geteilt wird **nur mit Zustimmung**: Jeder muss die App selbst installieren, den Paar-Code eingeben und „Meinen Standort teilen“ einschalten.
-- Solange geteilt wird, zeigt das Handy eine **dauerhafte Benachrichtigung** („Standort wird geteilt“) mit einem Knopf „Teilen beenden“.
-- Beim Ausschalten wird der letzte Standort aus der Datenbank gelöscht.
-- Nur die beiden gekoppelten Geräte können die Standorte lesen (abgesichert über `database.rules.json`).
-- Die Karte nutzt OpenStreetMap (kein API-Schlüssel nötig).
+- **Keine Einrichtung, kein Konto:** Einer tippt auf „Neuen Paar-Code erstellen“, der andere gibt den 12-stelligen Code ein – fertig.
+- Die Standorte laufen über einen öffentlichen, kostenlosen MQTT-Server (`broker.emqx.io`, Ersatz: `broker.hivemq.com`) und sind **Ende-zu-Ende verschlüsselt** (AES-256-GCM, Schlüssel aus dem Paar-Code abgeleitet). Der Server sieht nur unlesbare Daten unter einem zufälligen Kanalnamen; der Code selbst verlässt das Handy nie.
+- Geteilt wird **nur mit Zustimmung**: Jeder schaltet „Meinen Standort teilen“ selbst ein oder aus.
+- Solange geteilt wird, zeigt das Handy eine **dauerhafte Benachrichtigung** („Standort wird geteilt“) mit dem Knopf „Teilen beenden“.
+- Beim Ausschalten wird der Standort vom Server genommen, bei „Verbindung trennen“ werden alle eigenen Daten dort gelöscht.
+- Die Karte nutzt OpenStreetMap.
+
+> Öffentliche Server sind kostenlos, aber ohne Verfügbarkeitsgarantie. Fällt einer aus, nimmt die App automatisch den anderen.
 
 ## App bauen
 
@@ -22,21 +25,7 @@ Voraussetzung: [Android Studio](https://developer.android.com/studio) (enthält 
 2. Handy per USB anschließen (Entwickleroptionen + USB-Debugging an) und auf ▶ *Run* klicken.
    Alternativ im Terminal: `./gradlew assembleDebug` → APK liegt unter `app/build/outputs/apk/debug/app-debug.apk`.
 
-Zähler und Erinnerungen funktionieren sofort. Für die Standortfreigabe braucht ihr noch ein kostenloses Firebase-Projekt:
-
-## Firebase einrichten (für die Standortfreigabe, ca. 10 Minuten)
-
-1. Auf <https://console.firebase.google.com> ein neues Projekt anlegen (Google Analytics kann aus bleiben).
-2. **Android-App hinzufügen** mit dem Paketnamen `de.wirzwei.app`.
-3. Die angebotene Datei **`google-services.json`** herunterladen und in den Ordner `PaarApp/app/` legen.
-4. Unter *Build → Authentication → Sign-in method* den Anbieter **Anonym** aktivieren.
-5. Unter *Build → Realtime Database* eine Datenbank erstellen (Standort z. B. `europe-west1`, im **gesperrten Modus** starten).
-6. Im Tab *Regeln* den Inhalt von [`database.rules.json`](database.rules.json) einfügen und **veröffentlichen**.
-7. App neu bauen und auf **beiden** Handys installieren.
-
-Dann in der App auf „Standort“ → **„Neuen Paar-Code erstellen“** tippen, den 8-stelligen Code an deine Freundin schicken und sie gibt ihn in ihrer App unter „Code eingeben“ ein. Fertig 💕
-
-> Hinweis: Die Datei `google-services.json` ist per `.gitignore` vom Repository ausgeschlossen.
+Alle Funktionen – auch die Standortfreigabe – funktionieren direkt nach der Installation.
 
 ## Projektaufbau
 
@@ -46,7 +35,7 @@ app/src/main/java/de/wirzwei/app/
 ├── WirZweiApp.kt                App-Start: Kanäle & Erinnerungs-Job
 ├── data/                        Datenmodell, Datumslogik, Speicherung (DataStore)
 ├── reminders/                   WorkManager-Job + Benachrichtigungen
-├── location/                    Firebase-Sync + Vordergrunddienst für die Freigabe
+├── location/                    Verschlüsselung, MQTT-Verbindung + Vordergrunddienst
 └── ui/                          Compose-Bildschirme
 ```
 

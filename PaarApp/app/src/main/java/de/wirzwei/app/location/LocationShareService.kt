@@ -49,8 +49,13 @@ class LocationShareService : Service() {
             _myLocation.value = loc
             val c = code ?: return
             scope.launch {
-                val name = Repository.get(applicationContext).current().myName
-                runCatching { CoupleSync.publish(c, name, loc.latitude, loc.longitude, loc.accuracy) }
+                val repo = Repository.get(applicationContext)
+                runCatching {
+                    PartnerLink.connect(c, repo.deviceId())
+                    PartnerLink.publish(
+                        LinkMessage("loc", repo.current().myName, loc.latitude, loc.longitude, loc.accuracy)
+                    )
+                }
             }
         }
     }
@@ -120,8 +125,19 @@ class LocationShareService : Service() {
         _running.value = false
         val c = code
         if (c != null) {
-            // Beim Beenden den letzten Standort löschen, damit der Partner nichts Veraltetes sieht.
-            CoroutineScope(Dispatchers.IO).launch { withTimeoutOrNull(5_000) { CoupleSync.removeMyLocation(c) } }
+            // Beim Beenden den Standort vom Server nehmen – der Partner sieht dann nur noch "teilt gerade nicht".
+            CoroutineScope(Dispatchers.IO).launch {
+                withTimeoutOrNull(10_000) {
+                    val repo = Repository.get(applicationContext)
+                    val s = repo.current()
+                    if (s.coupleCode == c) {
+                        runCatching {
+                            PartnerLink.connect(c, repo.deviceId())
+                            PartnerLink.publishBlocking(LinkMessage("hi", s.myName))
+                        }
+                    }
+                }
+            }
         }
         scope.cancel()
         super.onDestroy()

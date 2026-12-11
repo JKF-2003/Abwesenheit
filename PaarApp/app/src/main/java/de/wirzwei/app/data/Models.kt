@@ -38,7 +38,9 @@ data class AppState(
     val monthlyReminder: Boolean = false,
     /** Gemeinsamer Paar-Code für die Standortfreigabe. */
     val coupleCode: String? = null,
-    val sharingEnabled: Boolean = false
+    val sharingEnabled: Boolean = false,
+    /** Zufällige Kennung dieses Handys (für den Standortaustausch). */
+    val deviceId: String = ""
 ) {
     val isSetUp: Boolean get() = startDate != null && myName.isNotBlank() && partnerName.isNotBlank()
     val start: LocalDate? get() = startDate?.let { LocalDate.parse(it) }
