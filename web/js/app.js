@@ -31,7 +31,10 @@
   const save = () => { try { localStorage.setItem(STORE, JSON.stringify(store)); } catch (e) {} };
   const cs = (id) => (store.courses[id] ||= { current: 0, done: {}, code: {}, stdin: {} });
 
+  store.programs ||= [];
   let course = null, idx = 0, hintIndex = 0, busy = false;
+  let mode = "home", prog = null;   // mode: "home" | "course" | "play"
+  const courseById = (id) => COURSES.find(c => c.id === id);
 
   /* ---------- Startseite ---------- */
   function renderHome() {
@@ -51,6 +54,8 @@
       b.onclick = () => go(c.id);
       cards.appendChild(b);
     }
+    const n = store.programs.length;
+    $("playCount").textContent = n ? `${n} gespeicherte${n === 1 ? "s" : ""} Programm${n === 1 ? "" : "e"} →` : "Los geht's →";
   }
 
   /* ---------- Navigation zwischen Ansichten ---------- */
@@ -61,12 +66,20 @@
     route();
   }
 
+  function goPlay(progId) {
+    const hash = "#spielwiese" + (progId ? "/" + progId : "");
+    if (location.hash !== hash) history.pushState(null, "", hash);
+    route();
+  }
+
   function route() {
-    const m = location.hash.match(/^#([\w-]+)(?:\/(\d+))?/);
-    const target = m && COURSES.find(c => c.id === m[1]);
+    const m = location.hash.match(/^#([\w-]+)(?:\/([\w-]+))?/);
     storeCode();
+    $("course").classList.remove("play");
+    if (m && m[1] === "spielwiese") { openPlayground(m[2]); return; }
+    const target = m && COURSES.find(c => c.id === m[1]);
     if (!target) {
-      course = null;
+      course = null; mode = "home"; prog = null;
       $("home").hidden = false; $("course").hidden = true;
       $("backBtn").hidden = true; $("menuBtn").hidden = true; $("progress").hidden = true;
       $("title").textContent = "🎓 Code-Schule";
@@ -78,6 +91,9 @@
     $("home").hidden = true; $("course").hidden = false;
     $("backBtn").hidden = false; $("menuBtn").hidden = false; $("progress").hidden = false;
     store.last = target.id;
+    mode = "course"; prog = null;
+    for (const id of ["langSelect", "copyBtn"]) $(id).hidden = true;
+    $("stdinLabel").textContent = "Eingabe für „Ausführen“";
     openLesson(target, n);
   }
 
@@ -114,7 +130,7 @@
   }
 
   function openLesson(c, i) {
-    const changed = course !== c || idx !== i;
+    const changed = course !== c || idx !== i || !$("lesson").innerHTML;
     course = c; idx = i;
     const st = cs(c.id);
     st.current = i; save();
@@ -156,12 +172,149 @@
   }
 
   function storeCode() {
-    if (!course) return;
+    if (mode === "play" && prog) {
+      if (prog.code !== $("editor").value || prog.stdin !== $("stdin").value) {
+        prog.code = $("editor").value; prog.stdin = $("stdin").value; prog.updated = Date.now();
+        save();
+      }
+      return;
+    }
+    if (mode !== "course" || !course) return;
     const st = cs(course.id);
     st.code[idx] = $("editor").value;
     (st.stdin ||= {})[idx] = $("stdin").value;
     save();
   }
+
+  /* ---------- Spielwiese: frei programmieren ---------- */
+  function templateFor(langId) {
+    const c = courseById(langId);
+    if (c.id === "javascript") return '// Dein JavaScript-Programm\nconsole.log("Hallo Welt");\n';
+    const hello = c.lessons.hallo.solution;
+    return hello.endsWith("\n") ? hello : hello + "\n";
+  }
+
+  function newProgram(langId, code, name) {
+    const c = courseById(langId);
+    const count = store.programs.filter(p => p.lang === langId).length + 1;
+    const p = {
+      id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6),
+      name: name || `${c.name}-Programm ${count}`,
+      lang: langId, code: code ?? templateFor(langId), stdin: "", updated: Date.now()
+    };
+    store.programs.unshift(p);
+    save();
+    return p;
+  }
+
+  function openPlayground(progId) {
+    mode = "play"; course = null;
+    $("home").hidden = true; $("course").hidden = false;
+    $("course").classList.add("play");
+    $("backBtn").hidden = false; $("menuBtn").hidden = false; $("progress").hidden = true;
+    $("title").textContent = "🧪 Spielwiese";
+    document.title = "Spielwiese – Code-Schule";
+    for (const id of ["langSelect", "copyBtn"]) $(id).hidden = false;
+    let p = store.programs.find(x => x.id === progId);
+    if (!p) p = store.programs.slice().sort((a, b) => b.updated - a.updated)[0];
+    if (!p) p = newProgram("python");
+    if (p.id !== progId) history.replaceState(null, "", "#spielwiese/" + p.id);
+    const changed = prog !== p;
+    prog = p;
+    if (changed) {
+      $("editor").value = p.code;
+      $("stdin").value = p.stdin || "";
+      clearOutput();
+      $("editor").scrollTop = 0;
+    }
+    $("langSelect").value = p.lang;
+    const c = courseById(p.lang);
+    $("stdinBox").hidden = c.runner === "js";
+    $("stdinLabel").textContent = "Eingabe (was dein Programm einlesen soll)";
+    $("runnerInfo").textContent = Runners.describe(c);
+    updateGutter();
+    renderPlayNav();
+  }
+
+  function renderPlayNav() {
+    const nav = $("nav");
+    nav.innerHTML = "";
+    const box = document.createElement("div");
+    box.className = "newprog";
+    box.innerHTML = `<div class="chapter" style="padding:0">＋ Neues Programm</div><div class="langs"></div>`;
+    for (const c of COURSES) {
+      const b = document.createElement("button");
+      b.textContent = `${c.icon} ${c.name}`;
+      b.onclick = () => { closeDrawer(); storeCode(); goPlay(newProgram(c.id).id); };
+      box.lastChild.appendChild(b);
+    }
+    nav.appendChild(box);
+    const h = document.createElement("div");
+    h.className = "chapter"; h.textContent = "Meine Programme";
+    nav.appendChild(h);
+    const list = store.programs.slice().sort((a, b) => b.updated - a.updated);
+    if (!list.length) { const e = document.createElement("div"); e.className = "empty"; e.textContent = "Noch keine Programme."; nav.appendChild(e); }
+    for (const p of list) {
+      const c = courseById(p.lang);
+      const b = document.createElement("button");
+      b.className = "prog" + (p === prog ? " active" : "");
+      b.innerHTML = `<span class="mark">${c.icon}</span><span class="pname"></span>
+        <span class="act" data-a="rename" title="Umbenennen">✎</span><span class="act" data-a="delete" title="Löschen">🗑</span>`;
+      b.querySelector(".pname").textContent = p.name;
+      b.title = `${p.name} (${c.name})`;
+      b.onclick = (e) => {
+        const a = e.target.dataset && e.target.dataset.a;
+        if (a === "rename") {
+          const n = prompt("Neuer Name für das Programm:", p.name);
+          if (n && n.trim()) { p.name = n.trim(); save(); renderPlayNav(); }
+          return;
+        }
+        if (a === "delete") {
+          if (!confirm(`„${p.name}“ wirklich löschen?`)) return;
+          store.programs = store.programs.filter(x => x !== p); save();
+          if (p === prog) { prog = null; goPlay(); } else renderPlayNav();
+          return;
+        }
+        closeDrawer(); storeCode(); goPlay(p.id);
+      };
+      nav.appendChild(b);
+    }
+  }
+
+  // Sprachauswahl in der Werkzeugleiste
+  for (const c of COURSES) {
+    const o = document.createElement("option");
+    o.value = c.id; o.textContent = `${c.icon} ${c.name}`;
+    $("langSelect").appendChild(o);
+  }
+  $("langSelect").onchange = () => {
+    if (!prog) return;
+    const to = $("langSelect").value;
+    const isTemplate = normalize($("editor").value) === normalize(templateFor(prog.lang)) || !$("editor").value.trim();
+    if (!isTemplate && !confirm(`Sprache auf ${courseById(to).name} umstellen? Dein Code bleibt stehen – er ist dann aber vermutlich kein gültiges ${courseById(to).name}.\n\n(Tipp: Für eine neue Sprache lieber links ein neues Programm anlegen.)`)) {
+      $("langSelect").value = prog.lang; return;
+    }
+    if (isTemplate) $("editor").value = templateFor(to);
+    prog.lang = to; prog.updated = Date.now();
+    storeCode(); save();
+    prog = null;                 // neu öffnen, damit alles aktualisiert wird
+    openPlayground(location.hash.split("/")[1]);
+  };
+  $("copyBtn").onclick = async () => {
+    try { await navigator.clipboard.writeText($("editor").value); }
+    catch (e) { $("editor").select(); document.execCommand("copy"); }
+    $("copyBtn").textContent = "✓ Kopiert";
+    setTimeout(() => { $("copyBtn").textContent = "📋 Kopieren"; }, 1500);
+  };
+  $("toPlayBtn").onclick = () => {
+    if (mode !== "course") return;
+    storeCode();
+    const l = course.list[idx];
+    const p = newProgram(course.id, $("editor").value, `${l.title} (${course.name})`);
+    p.stdin = $("stdin").value; save();
+    goPlay(p.id);
+  };
+  $("playCard").onclick = () => goPlay();
 
   /* ---------- Fehlermeldungen verständlich machen ---------- */
   const TIPS = [
@@ -215,6 +368,17 @@
   async function run() {
     if (busy) return;
     storeCode();
+    if (mode === "play") {
+      const c = courseById(prog.lang);
+      setBusy(true); clearOutput(); setVerdict("busy", "Läuft …");
+      try {
+        const res = await Runners.run(c, $("editor").value, $("stdin").value, (s) => setVerdict("busy", s));
+        showResult(res.stdout, res.error);
+        $("verdict").className = "verdict";
+        if (res.compiler) $("runnerInfo").textContent = "Wandbox · " + res.compiler.name;
+      } finally { setBusy(false); }
+      return;
+    }
     const l = course.list[idx];
     setBusy(true); clearOutput(); setVerdict("busy", "Läuft …");
     try {
@@ -229,7 +393,7 @@
 
   /* ---------- Prüfen ---------- */
   async function check() {
-    if (busy) return;
+    if (busy || mode !== "course") return;
     storeCode();
     const l = course.list[idx], code = $("editor").value;
     setBusy(true); clearOutput(); setVerdict("busy", "Prüfe …");
@@ -322,7 +486,7 @@
 
   /* ---------- Editor ---------- */
   const editor = $("editor");
-  const indentUnit = () => (course && course.id === "go" ? "\t" : "    ");
+  const indentUnit = () => ((mode === "play" ? prog && prog.lang : course && course.id) === "go" ? "\t" : "    ");
 
   function updateGutter() {
     const n = editor.value.split("\n").length;
@@ -416,8 +580,8 @@
     }
   };
   $("resetAll").onclick = () => {
-    if (confirm("Wirklich den gesamten Fortschritt und allen gespeicherten Code löschen?")) {
-      store = { courses: {}, last: null }; save(); renderHome();
+    if (confirm("Wirklich den gesamten Fortschritt, den Code aller Lektionen und alle Programme der Spielwiese löschen?")) {
+      store = { courses: {}, last: null, programs: [] }; save(); renderHome();
     }
   };
 
@@ -439,8 +603,8 @@
   // Android-Zurück-Taste (wird von der App aufgerufen)
   window.codeSchuleBack = () => {
     if ($("course").classList.contains("drawer")) { closeDrawer(); return true; }
-    if (course && window.innerWidth <= 760 && $("course").dataset.tab === "workspace") { setTab("lesson"); return true; }
-    if (course) { go(null); return true; }
+    if (mode === "course" && window.innerWidth <= 760 && $("course").dataset.tab === "workspace") { setTab("lesson"); return true; }
+    if (mode !== "home") { go(null); return true; }
     return false;
   };
 
@@ -449,7 +613,7 @@
     navigator.serviceWorker.register("sw.js").catch(() => {});
   }
 
-  window.CodeSchule = { COURSES, go, check, run };
+  window.CodeSchule = { COURSES, go, goPlay, check, run, store: () => store };
   setTab("lesson");
   route();
 })();

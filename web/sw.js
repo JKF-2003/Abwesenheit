@@ -1,5 +1,5 @@
 /* Service Worker: macht die Web-Version offline nutzbar (App-Dateien + Python). */
-const CACHE = "code-schule-v2";
+const CACHE = "code-schule-v3";
 const SHELL = [
   "./", "index.html", "css/app.css", "js/app.js", "js/runners.js", "manifest.webmanifest", "icons/icon.svg",
   "courses/curriculum.js", "courses/javascript.js", "courses/python.js", "courses/c.js", "courses/cpp.js",

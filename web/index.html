@@ -25,6 +25,12 @@
     <h2>Was möchtest du lernen?</h2>
     <p class="lead">Wähle eine Programmiersprache. Jede Lektion erklärt ein Thema, danach löst du eine Aufgabe – die App prüft deinen Code sofort.</p>
     <div class="cards" id="cards"></div>
+    <button class="playcard" id="playCard">
+      <span class="big">🧪</span>
+      <span><b>Spielwiese – frei programmieren</b><br>
+      <span class="sub">Schreibe eigene Programme in jeder Sprache, führe sie aus und speichere sie. Ohne Aufgabe, ohne Prüfung – einfach ausprobieren.</span></span>
+      <span class="count" id="playCount"></span>
+    </button>
     <details class="about">
       <summary>Wie funktioniert die App?</summary>
       <ul>
@@ -52,6 +58,9 @@
       <button class="primary" id="checkBtn" title="Strg+Shift+Enter">✓ Prüfen</button>
       <button id="runBtn" title="Strg+Enter">▶ Ausführen</button>
       <button id="hintBtn">💡 Tipp</button>
+      <select id="langSelect" title="Programmiersprache" hidden></select>
+      <button id="copyBtn" title="Code in die Zwischenablage kopieren" hidden>📋 Kopieren</button>
+      <button id="toPlayBtn" title="Diesen Code in der Spielwiese weiterbearbeiten">🧪</button>
       <span class="spacer"></span>
       <button id="solutionBtn" title="Lösung anzeigen">🔑</button>
       <button id="resetBtn" title="Code zurücksetzen">↺</button>
@@ -63,7 +72,7 @@
     <div class="keys" id="keys"></div>
     <div class="io">
       <div class="stdin" id="stdinBox">
-        <label for="stdin">Eingabe für „Ausführen“</label>
+        <label for="stdin" id="stdinLabel">Eingabe für „Ausführen“</label>
         <textarea id="stdin" spellcheck="false" rows="2" placeholder="z. B. 3 4"></textarea>
       </div>
       <div class="output">

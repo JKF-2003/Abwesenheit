@@ -21,6 +21,8 @@ if/else → Schleifen → Funktionen → Arrays → Strings → FizzBuzz → Pri
 - Fehlermeldungen werden auf Deutsch erklärt (fehlendes Semikolon, Tippfehler, Endlosschleife …)
 - Schritt-für-Schritt-Tipps und Musterlösung
 - Fortschritt und Code werden lokal gespeichert
+- **Spielwiese:** eigene Programme in jeder Sprache schreiben, mit Eingabe ausführen, speichern,
+  umbenennen und löschen – auch Code aus einer Übung lässt sich mit 🧪 dorthin übernehmen
 - Handy-Ansicht mit Symbolleiste für `{ } ( ) ;` usw.
 
 ## Benutzen
