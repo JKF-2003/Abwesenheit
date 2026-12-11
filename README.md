@@ -27,20 +27,36 @@ if/else → Schleifen → Funktionen → Arrays → Strings → FizzBuzz → Pri
 
 ## Benutzen
 
-### Android
-Die APK wird bei jedem Push automatisch von GitHub Actions gebaut:
+Alle Versionen werden bei jedem Push automatisch von GitHub Actions gebaut und unter
+**Releases → „app-latest“** zum Herunterladen bereitgestellt:
 
-- **Releases → „android-latest“** → `Code-Schule.apk` herunterladen, oder
-- **Actions → Build → Artefakt „Code-Schule-APK“**
+| System | Datei |
+|---|---|
+| Android | `Code-Schule.apk` – auf dem Handy öffnen und installieren („Installation aus unbekannten Quellen“ erlauben) |
+| Windows | `Code-Schule-…-Windows-Setup.exe` (Installer) oder `…-Windows-portable.exe` (ohne Installation) |
+| macOS | `Code-Schule-…-macOS.dmg` (beim ersten Start Rechtsklick → „Öffnen“) |
+| Linux | `Code-Schule-…-Linux.AppImage` oder `…-Linux.deb` |
 
-Auf dem Handy öffnen und installieren (dafür „Installation aus unbekannten Quellen“ erlauben).
+Die Programme sind nicht von einer Zertifizierungsstelle signiert. Windows warnt deshalb beim
+ersten Start („Der Computer wurde durch Windows geschützt“ → „Weitere Informationen“ → „Trotzdem ausführen“).
 
-Selbst bauen (Android Studio oder Kommandozeile mit Android-SDK):
+### Android selbst bauen
+
+Mit Android Studio oder der Kommandozeile (Android-SDK nötig):
 
 ```bash
 ./tools/fetch-pyodide.sh          # Python für Offline-Nutzung beilegen (~14 MB)
 cd android && ./gradlew assembleDebug
 # → android/app/build/outputs/apk/debug/app-debug.apk
+```
+
+### Desktop-App selbst bauen (Windows, macOS, Linux)
+
+```bash
+./tools/fetch-pyodide.sh
+cd desktop && npm install
+npm start          # zum Ausprobieren
+npm run dist       # Installer für das aktuelle Betriebssystem → desktop/dist/
 ```
 
 ### Im Browser
@@ -62,6 +78,7 @@ web/                  Die App (HTML/CSS/JS, ohne Build-Schritt)
   js/runners.js       Code ausführen: JS-Worker, Python (Pyodide), Wandbox
   js/app.js           Oberfläche, Prüflogik, Fortschritt
 android/              Android-App (WebView, packt web/ als Assets ein)
+desktop/              Desktop-App für Windows/macOS/Linux (Electron, packt web/ ein)
 tools/
   validate-courses.mjs  prüft alle Musterlösungen mit echten Compilern
   fetch-pyodide.sh      lädt Pyodide nach web/vendor/

@@ -52,17 +52,77 @@ jobs:
         run: cp android/app/build/outputs/apk/debug/app-debug.apk Code-Schule.apk
       - uses: actions/upload-artifact@v4
         with:
-          name: Code-Schule-APK
+          name: Code-Schule-Android
           path: Code-Schule.apk
-      - name: Als Release "android-latest" veröffentlichen
-        if: github.event_name == 'push' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+
+  desktop:
+    name: Desktop-App bauen (${{ matrix.name }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Windows
+            os: windows-latest
+          - name: macOS
+            os: macos-latest
+          - name: Linux
+            os: ubuntu-24.04
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: desktop/package-lock.json
+      - name: Python (Pyodide) für Offline-Nutzung beilegen
+        shell: bash
+        run: ./tools/fetch-pyodide.sh
+      - name: Abhängigkeiten installieren
+        working-directory: desktop
+        run: npm ci
+      - name: Desktop-App bauen
+        working-directory: desktop
+        run: npx electron-builder --publish never
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: "false"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Code-Schule-${{ matrix.name }}
+          path: |
+            desktop/dist/*.exe
+            desktop/dist/*.dmg
+            desktop/dist/*.AppImage
+            desktop/dist/*.deb
+          if-no-files-found: error
+
+  release:
+    name: Downloads veröffentlichen
+    needs: [android, desktop]
+    if: github.event_name == 'push' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dl
+          merge-multiple: true
+      - run: ls -la dl
+      - name: Als Release "app-latest" veröffentlichen
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: android-latest
-          name: Code-Schule für Android (neueste Version)
+          tag_name: app-latest
+          name: Code-Schule – neueste Version (Android, Windows, macOS, Linux)
           prerelease: true
           make_latest: false
           body: |
-            Neueste Android-Version der Code-Schule (Commit ${{ github.sha }}).
-            Auf dem Handy herunterladen und installieren ("Installation aus unbekannten Quellen" erlauben).
-          files: Code-Schule.apk
+            Neueste Version der Code-Schule (Commit ${{ github.sha }}).
+
+            | System | Datei |
+            |---|---|
+            | Android | `Code-Schule.apk` – auf dem Handy öffnen und installieren („Installation aus unbekannten Quellen“ erlauben) |
+            | Windows | `…-Windows-Setup.exe` (Installer) oder `…-Windows-portable.exe` (ohne Installation) |
+            | macOS | `…-macOS.dmg` – beim ersten Start Rechtsklick → „Öffnen“ |
+            | Linux | `…-Linux.AppImage` (ausführbar machen und starten) oder `…-Linux.deb` |
+
+            Hinweis: Die Programme sind nicht von einer Zertifizierungsstelle signiert. Windows zeigt deshalb evtl. „Der Computer wurde durch Windows geschützt“ → „Weitere Informationen“ → „Trotzdem ausführen“.
+          files: dl/*

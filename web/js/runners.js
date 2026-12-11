@@ -74,8 +74,8 @@
 
   async function pyodideURL() {
     if (pyIndexURL) return pyIndexURL;
-    // Mitgelieferte Kopie (Android-App / eigener Server) bevorzugen, sonst CDN.
-    if (location.protocol.startsWith("http")) {
+    // Mitgelieferte Kopie (Android-/Desktop-App, eigener Server) bevorzugen, sonst CDN.
+    if (location.protocol.startsWith("http") || location.protocol === "app:") {
       const local = new URL("vendor/pyodide/", location.href).href;
       try {
         const r = await fetch(local + "pyodide.js", { method: "HEAD" });

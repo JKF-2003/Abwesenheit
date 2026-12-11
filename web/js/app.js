@@ -186,6 +186,20 @@
     save();
   }
 
+  /* Eigenes Eingabefenster (prompt() gibt es in der Desktop-App nicht) */
+  function askText(title, value) {
+    return new Promise((resolve) => {
+      const d = $("askDialog");
+      $("askTitle").textContent = title;
+      $("askInput").value = value || "";
+      d.returnValue = "";
+      d.onclose = () => resolve(d.returnValue === "ok" ? $("askInput").value : null);
+      $("askInput").onkeydown = (e) => { if (e.key === "Enter") { e.preventDefault(); d.close("ok"); } };
+      d.showModal();
+      $("askInput").select();
+    });
+  }
+
   /* ---------- Spielwiese: frei programmieren ---------- */
   function templateFor(langId) {
     const c = courseById(langId);
@@ -265,8 +279,9 @@
       b.onclick = (e) => {
         const a = e.target.dataset && e.target.dataset.a;
         if (a === "rename") {
-          const n = prompt("Neuer Name für das Programm:", p.name);
-          if (n && n.trim()) { p.name = n.trim(); save(); renderPlayNav(); }
+          askText("Programm umbenennen", p.name).then((n) => {
+            if (n && n.trim()) { p.name = n.trim(); save(); renderPlayNav(); }
+          });
           return;
         }
         if (a === "delete") {
