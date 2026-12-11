@@ -4,8 +4,9 @@
  * Die Dateien werden über das eigene Protokoll app:// ausgeliefert, damit
  * Web Worker und WebAssembly (Python) wie auf einer echten Webseite funktionieren.
  */
-const { app, BrowserWindow, protocol, net, shell, Menu } = require("electron");
+const { app, BrowserWindow, protocol, net, shell, Menu, dialog } = require("electron");
 const path = require("node:path");
+const fs = require("node:fs");
 const { pathToFileURL } = require("node:url");
 
 const ORIGIN = "app://code-schule";
@@ -17,8 +18,22 @@ protocol.registerSchemesAsPrivileged([
 // Im fertigen Programm liegt web/ in den Ressourcen, beim Entwickeln daneben.
 const webRoot = app.isPackaged ? path.join(process.resourcesPath, "web") : path.join(__dirname, "..", "web");
 
+/* Fehlerprotokoll: %APPDATA%\Code-Schule\fehlerprotokoll.txt (Windows) */
+function log(...args) {
+  try {
+    const f = path.join(app.getPath("userData"), "fehlerprotokoll.txt");
+    fs.mkdirSync(path.dirname(f), { recursive: true });
+    fs.appendFileSync(f, new Date().toISOString() + " " + args.map(String).join(" ") + "\n");
+  } catch (e) { /* egal */ }
+}
+process.on("uncaughtException", (e) => {
+  log("Absturz:", e && e.stack || e);
+  dialog.showErrorBox("Code-Schule – Fehler", String(e && e.stack || e));
+});
+
 // Nur ein Fenster gleichzeitig
-if (!app.requestSingleInstanceLock()) app.quit();
+const gotLock = app.requestSingleInstanceLock();
+if (!gotLock) app.quit();
 
 let win = null;
 
@@ -32,10 +47,15 @@ function createWindow() {
     icon: path.join(webRoot, "icons", "icon-512.png"),
     autoHideMenuBar: true,
     backgroundColor: "#f6f7f9",
-    show: false,
+    show: true,
     webPreferences: { contextIsolation: true, sandbox: true, nodeIntegration: false, spellcheck: false }
   });
-  win.once("ready-to-show", () => win.show());
+  win.webContents.on("did-fail-load", (e, code, desc, url) => {
+    log("Laden fehlgeschlagen:", code, desc, url);
+    win.loadURL("data:text/html;charset=utf-8," + encodeURIComponent(
+      `<h2 style="font-family:sans-serif">Code-Schule konnte nicht geladen werden</h2><p style="font-family:sans-serif">${desc} (${code})<br>${url}<br>Ordner: ${webRoot}</p>`));
+  });
+  win.webContents.on("render-process-gone", (e, d) => log("Anzeige abgestürzt:", JSON.stringify(d)));
 
   // Links nach außen (z. B. wandbox.org) im normalen Browser öffnen
   win.webContents.setWindowOpenHandler(({ url }) => {
@@ -57,11 +77,13 @@ app.on("second-instance", () => {
 });
 
 app.whenReady().then(() => {
+  if (!gotLock) return;
   protocol.handle("app", (request) => {
     const { pathname } = new URL(request.url);
     const rel = decodeURIComponent(pathname === "/" ? "/index.html" : pathname);
-    const file = path.normalize(path.join(webRoot, rel));
-    if (!file.startsWith(webRoot)) return new Response("Verboten", { status: 403 });
+    const file = path.resolve(webRoot, "." + rel);
+    if (path.relative(webRoot, file).startsWith("..")) return new Response("Verboten", { status: 403 });
+    if (!fs.existsSync(file)) { log("Datei fehlt:", file); return new Response("Nicht gefunden", { status: 404 }); }
     return net.fetch(pathToFileURL(file).toString());
   });
 
@@ -74,6 +96,7 @@ app.whenReady().then(() => {
     }]));
   }
 
+  log("Start", app.getVersion(), process.platform, "web:", webRoot, fs.existsSync(path.join(webRoot, "index.html")) ? "ok" : "FEHLT");
   createWindow();
   app.on("activate", () => { if (BrowserWindow.getAllWindows().length === 0) createWindow(); });
 });

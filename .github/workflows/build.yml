@@ -86,6 +86,31 @@ jobs:
         run: npx electron-builder --publish never
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: "false"
+      - name: Starttest Windows (Installer still installieren und App starten)
+        if: runner.os == 'Windows'
+        shell: bash
+        working-directory: desktop
+        run: |
+          ./dist/*-Windows-Setup.exe //S
+          sleep 20
+          exe=$(find "$LOCALAPPDATA/Programs" -iname "Code-Schule.exe" | head -1)
+          echo "Installiert: $exe"
+          test -n "$exe"
+          node smoke-test.js "$exe" starttest-Windows.png
+      - name: Starttest macOS
+        if: runner.os == 'macOS'
+        working-directory: desktop
+        run: node smoke-test.js "$(ls -d dist/mac*/Code-Schule.app | head -1)/Contents/MacOS/Code-Schule" starttest-macOS.png
+      - name: Starttest Linux
+        if: runner.os == 'Linux'
+        working-directory: desktop
+        run: xvfb-run -a node smoke-test.js dist/linux-unpacked/code-schule starttest-Linux.png
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: Starttest-Bild-${{ matrix.name }}
+          path: desktop/starttest-*.png
+          if-no-files-found: ignore
       - uses: actions/upload-artifact@v4
         with:
           name: Code-Schule-${{ matrix.name }}
@@ -105,6 +130,7 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           path: dl
+          pattern: Code-Schule-*
           merge-multiple: true
       - run: ls -la dl
       - name: Als Release "app-latest" veröffentlichen

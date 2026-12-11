@@ -1,6 +1,6 @@
 {
   "name": "code-schule",
-  "version": "2.2.0",
+  "version": "2.2.1",
   "description": "Programmieren lernen mit interaktiven Lektionen",
   "main": "main.js",
   "scripts": {
@@ -14,7 +14,8 @@
   "license": "UNLICENSED",
   "devDependencies": {
     "electron": "^33.4.11",
-    "electron-builder": "^25.1.8"
+    "electron-builder": "^25.1.8",
+    "playwright-core": "^1.66.0"
   },
   "private": true,
   "build": {
