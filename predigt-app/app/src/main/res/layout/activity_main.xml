@@ -28,11 +28,18 @@
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
+        android:baselineAligned="false"
         android:orientation="horizontal"
         android:padding="16dp">
 
         <Button
             android:id="@+id/btnNew"
+            android:maxLines="1"
+            android:autoSizeTextType="uniform"
+            android:autoSizeMinTextSize="11sp"
+            android:autoSizeMaxTextSize="16sp"
+            android:paddingStart="10dp"
+            android:paddingEnd="10dp"
             android:layout_width="0dp"
             android:layout_height="56dp"
             android:layout_marginEnd="6dp"
@@ -41,20 +48,26 @@
             android:text="●  Aufnehmen"
             android:textAllCaps="false"
             android:textColor="#FFFFFF"
-            android:textSize="17sp"
+            android:textSize="16sp"
             android:textStyle="bold" />
 
         <Button
             android:id="@+id/btnPhotoNew"
+            android:maxLines="1"
+            android:autoSizeTextType="uniform"
+            android:autoSizeMinTextSize="11sp"
+            android:autoSizeMaxTextSize="16sp"
+            android:paddingStart="10dp"
+            android:paddingEnd="10dp"
             android:layout_width="0dp"
             android:layout_height="56dp"
             android:layout_marginStart="6dp"
             android:layout_weight="1"
             android:background="@drawable/btn_primary"
-            android:text="📷  Text fotografieren"
+            android:text="📷  Fotografieren"
             android:textAllCaps="false"
             android:textColor="#FFFFFF"
-            android:textSize="17sp"
+            android:textSize="16sp"
             android:textStyle="bold" />
     </LinearLayout>
 </LinearLayout>

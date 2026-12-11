@@ -10,6 +10,7 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:gravity="center_vertical"
+        android:baselineAligned="false"
         android:orientation="horizontal">
 
         <Button
@@ -53,21 +54,34 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_marginTop="12dp"
+        android:baselineAligned="false"
         android:orientation="horizontal">
 
         <Button
             android:id="@+id/btnPhoto"
+            android:maxLines="1"
+            android:autoSizeTextType="uniform"
+            android:autoSizeMinTextSize="11sp"
+            android:autoSizeMaxTextSize="16sp"
+            android:paddingStart="10dp"
+            android:paddingEnd="10dp"
             android:layout_width="0dp"
             android:layout_height="46dp"
             android:layout_marginEnd="6dp"
             android:layout_weight="1"
             android:background="@drawable/btn_outline"
-            android:text="📷  Seite fotografieren"
+            android:text="📷  Fotografieren"
             android:textAllCaps="false"
             android:textColor="@color/primary" />
 
         <Button
             android:id="@+id/btnGallery"
+            android:maxLines="1"
+            android:autoSizeTextType="uniform"
+            android:autoSizeMinTextSize="11sp"
+            android:autoSizeMaxTextSize="16sp"
+            android:paddingStart="10dp"
+            android:paddingEnd="10dp"
             android:layout_width="0dp"
             android:layout_height="46dp"
             android:layout_marginStart="6dp"
@@ -111,6 +125,10 @@
 
     <Button
         android:id="@+id/btnDone"
+        android:maxLines="1"
+        android:autoSizeTextType="uniform"
+        android:autoSizeMinTextSize="11sp"
+        android:autoSizeMaxTextSize="17sp"
         android:layout_width="match_parent"
         android:layout_height="56dp"
         android:layout_marginTop="14dp"
