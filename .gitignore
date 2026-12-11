@@ -6,3 +6,7 @@ android/local.properties
 android/app/src/main/assets/
 *.apk
 node_modules/
+predigt-app/.gradle/
+predigt-app/build/
+predigt-app/app/build/
+predigt-app/local.properties

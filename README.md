@@ -14,6 +14,9 @@ Aufgaben und sofortiger automatischer Prüfung des eigenen Codes.
 Alle Sprachen folgen demselben Lehrplan: Hallo Welt → Variablen → Rechnen → Eingaben →
 if/else → Schleifen → Funktionen → Arrays → Strings → FizzBuzz → Primzahlen.
 
+> **Neu im Repo:** [Predigt-Notizen](predigt-app/README.md) – eine Android-App, die Predigten mitschreibt,
+> zusammenfasst (kostenlos über die Claude-App oder offline) und eine teilbare Grafik daraus macht (`Predigt-Notizen.apk` unter Releases).
+
 ## Funktionen
 
 - Erklärung + Codebeispiele pro Lektion, danach eine Aufgabe
