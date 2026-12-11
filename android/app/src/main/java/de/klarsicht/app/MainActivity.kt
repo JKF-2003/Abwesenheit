@@ -24,6 +24,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var prefs: Prefs
     private val main = Handler(Looper.getMainLooper())
     private lateinit var dnsSwitch: MaterialSwitch
+    private lateinit var reportSwitch: MaterialSwitch
     private var updatingSwitch = false
 
     private val vpnConsent = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {
@@ -66,6 +67,16 @@ class MainActivity : AppCompatActivity() {
         setContentView(R.layout.activity_main)
         prefs = Prefs(this)
         dnsSwitch = findViewById(R.id.dnsSwitch)
+        reportSwitch = findViewById(R.id.reportSwitch)
+        reportSwitch.setOnCheckedChangeListener { _, checked ->
+            if (updatingSwitch) return@setOnCheckedChangeListener
+            prefs.sp.edit().putBoolean(Prefs.REPORT_ENABLED, checked).apply()
+            if (checked && WhatsAppReport.normalizeNumber(prefs.reportNumber) == null) {
+                android.widget.Toast.makeText(this, "Bitte zuerst die Person auswählen", android.widget.Toast.LENGTH_LONG).show()
+                startActivity(Intent(this, SettingsActivity::class.java))
+            }
+            refresh()
+        }
 
         findViewById<Button>(R.id.guardButton).setOnClickListener { explainAccessibility() }
         findViewById<Button>(R.id.diagCopy).setOnClickListener {
@@ -176,7 +187,15 @@ class MainActivity : AppCompatActivity() {
 
         updatingSwitch = true
         dnsSwitch.isChecked = prefs.dnsEnabled && DnsVpnService.running
+        reportSwitch.isChecked = prefs.reportEnabled
         updatingSwitch = false
+        val who = prefs.reportName.ifBlank { prefs.reportNumber }
+        findViewById<TextView>(R.id.reportStatus).text = when {
+            !prefs.reportEnabled -> "Aus – es wird keine Nachricht verschickt, weder bei Rückfällen noch bei Freigabe-Anfragen."
+            !prefs.reportReady -> "An, aber noch keine gültige Nummer. Tippe auf „Einstellungen“ → „Person auswählen“."
+            else -> "An – nach einem Rückfall geht eine WhatsApp-Nachricht an $who" +
+                (if (prefs.protectNotify) " (auch bei Freigabe-Anfragen)." else ".")
+        }
 
         val pm = getSystemService(PowerManager::class.java)
         findViewById<View>(R.id.batteryCard).visibility =

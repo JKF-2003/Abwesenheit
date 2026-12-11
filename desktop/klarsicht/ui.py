@@ -297,7 +297,21 @@ class App:
         return v
 
     def _check(self, parent, key, text):
-        ttk.Checkbutton(parent, text=text, variable=self._var(key, tk.BooleanVar)).pack(anchor="w", pady=3)
+        cb = ttk.Checkbutton(parent, text=text, variable=self._var(key, tk.BooleanVar))
+        cb.pack(anchor="w", pady=3)
+        return cb
+
+    def _toggle_report(self, var: tk.BooleanVar):
+        """WhatsApp-Meldung sofort ein-/ausschalten (ohne „Speichern“)."""
+        s = self.store.settings
+        s.report_enabled = bool(var.get())
+        for v in self._report_vars:
+            v.set(s.report_enabled)
+        self.store.save_settings()
+        if s.report_enabled and not whatsapp.normalize_number(s.report_number):
+            self.msg.configure(text="WhatsApp-Meldung an – bitte im Reiter „WhatsApp“ eine Nummer eintragen und speichern.")
+        else:
+            self.msg.configure(text="Nachricht an Vertrauensperson: " + ("AN" if s.report_enabled else "AUS"))
 
     def _textbox(self, parent, key, height=6):
         t = tk.Text(parent, height=height, width=60, font=("Consolas", 10))
@@ -320,6 +334,12 @@ class App:
         ttk.Button(row, text="Einstellungsordner öffnen",
                    command=lambda: system.launch(str(config_dir()))).pack(side="left", padx=6)
         self._check(f, "autostart", "Beim Anmelden automatisch starten")
+        ttk.Separator(f).pack(fill="x", pady=10)
+        self.overview_report = tk.BooleanVar(value=self.store.settings.report_enabled)
+        self._report_vars = [self.overview_report]
+        ttk.Checkbutton(f, text="Nachricht an meine Vertrauensperson senden (WhatsApp) – wirkt sofort",
+                        variable=self.overview_report,
+                        command=lambda: self._toggle_report(self.overview_report)).pack(anchor="w", pady=3)
 
     def _tab_detection(self):
         f = self._tab("Erkennung")
@@ -392,7 +412,11 @@ class App:
 
     def _tab_whatsapp(self):
         f = self._tab("WhatsApp")
-        self._check(f, "report_enabled", "Nach jedem Rückfall meine Vertrauensperson per WhatsApp benachrichtigen")
+        cb = self._check(f, "report_enabled",
+                         "Nach jedem Rückfall meine Vertrauensperson per WhatsApp benachrichtigen (wirkt sofort)")
+        rv = self.vars["report_enabled"]
+        self._report_vars.append(rv)
+        cb.configure(command=lambda: self._toggle_report(rv))
         ttk.Label(f, text="WhatsApp-Nummer der Person (mit Ländervorwahl, z. B. +49 176 1234567):").pack(
             anchor="w", pady=(10, 0))
         ttk.Entry(f, textvariable=self._var("report_number"), width=30).pack(anchor="w")
@@ -448,6 +472,7 @@ class App:
         s = self.store.settings
         for key, var in self.vars.items():
             var.set(getattr(s, key))
+        self.overview_report.set(s.report_enabled)
         self.sens_scale.set(s.sensitivity)
         self._set_duration(s.lock_duration_s)
         self._update_sens()
