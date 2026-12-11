@@ -22,12 +22,13 @@ final class SettingsDialog {
         box.setPadding(pad, pad / 2, pad, 0);
 
         TextView info = new TextView(a);
-        info.setText("Für die Zusammenfassung brauchst du einen eigenen Claude-API-Schlüssel "
-                + "(console.anthropic.com → API Keys). Der Schlüssel bleibt nur auf diesem Handy gespeichert.");
+        info.setText("Optional: Mit einem eigenen Claude-API-Schlüssel (console.anthropic.com → API Keys) "
+                + "geht das Zusammenfassen mit einem Tipp (ca. 5–15 Cent pro Predigt). Ohne Schlüssel nutzt du "
+                + "die kostenlose Claude-App oder die Offline-Zusammenfassung. Der Schlüssel bleibt nur auf diesem Handy.");
         box.addView(info);
 
         EditText key = new EditText(a);
-        key.setHint("sk-ant-…");
+        key.setHint("API-Schlüssel (optional)");
         key.setSingleLine(true);
         key.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
         key.setText(prefs.apiKey());

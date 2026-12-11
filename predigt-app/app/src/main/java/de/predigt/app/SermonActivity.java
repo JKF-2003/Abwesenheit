@@ -2,6 +2,8 @@ package de.predigt.app;
 
 import android.app.Activity;
 import android.app.AlertDialog;
+import android.content.ClipData;
+import android.content.ClipboardManager;
 import android.content.ContentValues;
 import android.content.Intent;
 import android.graphics.Bitmap;
@@ -14,6 +16,7 @@ import android.view.Menu;
 import android.view.MenuItem;
 import android.view.View;
 import android.widget.Button;
+import android.widget.EditText;
 import android.widget.ImageView;
 import android.widget.TextView;
 import android.widget.Toast;
@@ -26,10 +29,15 @@ import java.io.OutputStream;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
-/** Zeigt Zusammenfassung und Grafik einer Predigt; erstellt die Zusammenfassung bei Bedarf. */
+/**
+ * Zeigt Zusammenfassung und Grafik einer Predigt. Fehlt die Zusammenfassung, wählt man,
+ * wie sie entstehen soll: Claude-App (kostenlos, kopieren/einfügen), offline, API-Schlüssel oder selbst.
+ */
 public class SermonActivity extends Activity {
 
     private static final ExecutorService BG = Executors.newSingleThreadExecutor();
+    private static final String CLAUDE_APP = "com.anthropic.claude";
+    private static final int MODE_CHOOSE = 0, MODE_PASTE = 1, MODE_SHOW = 2;
 
     private SermonStore store;
     private Sermon sermon;
@@ -37,9 +45,11 @@ public class SermonActivity extends Activity {
     private Bitmap graphic;
     private boolean showGraphic = true;
     private boolean destroyed;
+    private int mode = MODE_CHOOSE;
 
-    private View scroll, progressBox, actions, tabs, progress, btnRetry;
+    private View scroll, progressBox, actions, tabs, progress, btnRetry, chooseBox, pasteBox;
     private TextView progressText, text;
+    private EditText answer;
     private ImageView image;
     private Button tabGraphic, tabText;
 
@@ -61,6 +71,9 @@ public class SermonActivity extends Activity {
         btnRetry = findViewById(R.id.btnRetry);
         actions = findViewById(R.id.actions);
         tabs = findViewById(R.id.tabs);
+        chooseBox = findViewById(R.id.chooseBox);
+        pasteBox = findViewById(R.id.pasteBox);
+        answer = findViewById(R.id.answer);
         text = findViewById(R.id.text);
         image = findViewById(R.id.image);
         tabGraphic = findViewById(R.id.tabGraphic);
@@ -68,13 +81,49 @@ public class SermonActivity extends Activity {
 
         tabGraphic.setOnClickListener(v -> setTab(true));
         tabText.setOnClickListener(v -> setTab(false));
-        btnRetry.setOnClickListener(v -> summarize());
+        btnRetry.setOnClickListener(v -> show(MODE_CHOOSE));
         findViewById(R.id.btnShare).setOnClickListener(v -> share());
         findViewById(R.id.btnSave).setOnClickListener(v -> saveToGallery());
+        findViewById(R.id.btnEdit).setOnClickListener(v -> openEditor(false));
+
+        findViewById(R.id.optChat).setOnClickListener(v -> show(MODE_PASTE));
+        findViewById(R.id.optOffline).setOnClickListener(v -> summarizeOffline());
+        findViewById(R.id.optApi).setOnClickListener(v -> summarizeWithApi());
+        findViewById(R.id.optManual).setOnClickListener(v -> {
+            if (sermon.summary() == null) {
+                Summary empty = new Summary();
+                empty.titel = "";
+                sermon.summaryJson = SummaryJson.write(empty);
+                store.save(sermon);
+            }
+            openEditor(false);
+        });
+        findViewById(R.id.btnOpenChat).setOnClickListener(v -> openChat());
+        findViewById(R.id.btnPaste).setOnClickListener(v -> pasteFromClipboard());
+        findViewById(R.id.btnUseAnswer).setOnClickListener(v -> useAnswer(answer.getText().toString()));
 
         summary = sermon.summary();
-        if (summary == null) summarize();
-        else showSummary();
+        int saved = savedInstanceState != null ? savedInstanceState.getInt("mode", -1) : -1;
+        if (saved == MODE_PASTE) show(MODE_PASTE);
+        else show(summary == null ? MODE_CHOOSE : MODE_SHOW);
+    }
+
+    @Override
+    protected void onSaveInstanceState(Bundle out) {
+        super.onSaveInstanceState(out);
+        out.putInt("mode", mode);
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        // Nach dem Bearbeiten-Formular neu laden
+        Sermon fresh = store.load(sermon.id);
+        if (fresh != null && !fresh.summaryJson.equals(sermon.summaryJson)) {
+            sermon = fresh;
+            summary = sermon.summary();
+            if (summary != null) show(MODE_SHOW);
+        }
     }
 
     @Override
@@ -83,18 +132,101 @@ public class SermonActivity extends Activity {
         super.onDestroy();
     }
 
-    // ---------------------------------------------------------------- Zusammenfassen
+    private void show(int m) {
+        mode = m;
+        progressBox.setVisibility(View.GONE);
+        chooseBox.setVisibility(m == MODE_CHOOSE ? View.VISIBLE : View.GONE);
+        pasteBox.setVisibility(m == MODE_PASTE ? View.VISIBLE : View.GONE);
+        boolean sh = m == MODE_SHOW && summary != null;
+        scroll.setVisibility(sh ? View.VISIBLE : View.GONE);
+        actions.setVisibility(sh ? View.VISIBLE : View.GONE);
+        tabs.setVisibility(sh ? View.VISIBLE : View.GONE);
+        if (m == MODE_PASTE) setTitle("Mit Claude-App zusammenfassen");
+        else if (m == MODE_CHOOSE) setTitle("Zusammenfassen");
+        if (sh) showSummary();
+    }
 
-    private void summarize() {
+    // ---------------------------------------------------------------- Kostenlos: Claude-App
+
+    private void openChat() {
+        ClipboardManager cm = getSystemService(ClipboardManager.class);
+        cm.setPrimaryClip(ClipData.newPlainText("Predigt", ChatPrompt.build(sermon.transcript)));
+        Toast.makeText(this, "Text kopiert – in Claude einfügen und absenden", Toast.LENGTH_LONG).show();
+        Intent app = getPackageManager().getLaunchIntentForPackage(CLAUDE_APP);
+        if (app == null) app = new Intent(Intent.ACTION_VIEW, Uri.parse("https://claude.ai/new"));
+        try {
+            startActivity(app);
+        } catch (Exception e) {
+            Toast.makeText(this, "Bitte claude.ai im Browser öffnen und dort einfügen.", Toast.LENGTH_LONG).show();
+        }
+    }
+
+    private void pasteFromClipboard() {
+        ClipboardManager cm = getSystemService(ClipboardManager.class);
+        ClipData clip = cm.getPrimaryClip();
+        CharSequence t = clip != null && clip.getItemCount() > 0 ? clip.getItemAt(0).coerceToText(this) : null;
+        if (t == null || t.length() == 0) {
+            Toast.makeText(this, "Die Zwischenablage ist leer – erst Claudes Antwort kopieren.", Toast.LENGTH_LONG).show();
+            return;
+        }
+        answer.setText(t);
+        useAnswer(t.toString());
+    }
+
+    private void useAnswer(String a) {
+        if (a.contains("<transkript>")) {
+            showMessage("In der Zwischenablage ist noch der Predigttext, nicht Claudes Antwort. "
+                    + "Bitte in Claude unter der Antwort auf „Kopieren“ tippen.");
+            return;
+        }
+        Summary s = ChatPrompt.parse(a);
+        if (s == null || (s.titel.isEmpty() && s.hauptpunkte.isEmpty() && s.kernaussage.isEmpty())) {
+            showMessage("Die Antwort konnte nicht gelesen werden. Wichtig ist der Block, der mit { beginnt "
+                    + "und mit } endet. Tipp: In Claude das Kopieren-Symbol unter der Antwort benutzen.");
+            return;
+        }
+        setSummary(s);
+        answer.setText("");
+        show(MODE_SHOW);
+    }
+
+    private void showMessage(String msg) {
+        new AlertDialog.Builder(this).setMessage(msg).setPositiveButton("OK", null).show();
+    }
+
+    // ---------------------------------------------------------------- Kostenlos: offline
+
+    private void summarizeOffline() {
+        Summary s = OfflineSummarizer.summarize(sermon.transcript);
+        setSummary(s);
+        show(MODE_SHOW);
+        openEditor(true);
+    }
+
+    private void openEditor(boolean hint) {
+        startActivity(new Intent(this, EditSummaryActivity.class)
+                .putExtra("id", sermon.id).putExtra("hint", hint));
+    }
+
+    private void setSummary(Summary s) {
+        summary = s;
+        sermon.summaryJson = SummaryJson.write(s);
+        store.save(sermon);
+    }
+
+    // ---------------------------------------------------------------- API-Schlüssel
+
+    private void summarizeWithApi() {
         String key = new Prefs(this).apiKey();
         if (key.isEmpty()) {
-            showError("Bitte zuerst deinen Claude-API-Schlüssel eintragen.");
             SettingsDialog.show(this, () -> {
-                if (!new Prefs(this).apiKey().isEmpty()) summarize();
+                if (!new Prefs(this).apiKey().isEmpty()) summarizeWithApi();
             });
             return;
         }
         setTitle("Wird zusammengefasst …");
+        chooseBox.setVisibility(View.GONE);
+        pasteBox.setVisibility(View.GONE);
         scroll.setVisibility(View.GONE);
         actions.setVisibility(View.GONE);
         tabs.setVisibility(View.GONE);
@@ -109,10 +241,8 @@ public class SermonActivity extends Activity {
                 Summary result = new Summarizer(key).summarize(transcript);
                 runOnUiThread(() -> {
                     if (destroyed) return;
-                    summary = result;
-                    sermon.summaryJson = SummaryJson.write(result);
-                    store.save(sermon);
-                    showSummary();
+                    setSummary(ChatPrompt.normalize(result));
+                    show(MODE_SHOW);
                 });
             } catch (Summarizer.SummarizeException e) {
                 runOnUiThread(() -> { if (!destroyed) showError(e.getMessage()); });
@@ -124,26 +254,18 @@ public class SermonActivity extends Activity {
 
     private void showError(String msg) {
         setTitle(sermon.displayTitle());
-        scroll.setVisibility(View.GONE);
-        actions.setVisibility(View.GONE);
-        tabs.setVisibility(View.GONE);
         progressBox.setVisibility(View.VISIBLE);
         progress.setVisibility(View.GONE);
-        progressText.setText(msg);
+        progressText.setText(msg + "\n\nDu kannst auch eine kostenlose Variante wählen.");
         btnRetry.setVisibility(View.VISIBLE);
     }
 
     private void showSummary() {
         setTitle(sermon.displayTitle());
-        progressBox.setVisibility(View.GONE);
-        scroll.setVisibility(View.VISIBLE);
-        actions.setVisibility(View.VISIBLE);
-        tabs.setVisibility(View.VISIBLE);
         text.setText(SummaryJson.toPlainText(summary, sermon.createdAt));
         graphic = new GraphicRenderer(summary, sermon.createdAt).render();
         image.setImageBitmap(graphic);
         setTab(showGraphic);
-        invalidateOptionsMenu();
     }
 
     private void setTab(boolean g) {
@@ -154,7 +276,7 @@ public class SermonActivity extends Activity {
         tabGraphic.setTextColor(g ? 0xFFFFFFFF : getColor(R.color.primary));
         tabText.setBackgroundResource(g ? R.drawable.btn_outline : R.drawable.btn_primary);
         tabText.setTextColor(g ? getColor(R.color.primary) : 0xFFFFFFFF);
-        ((Button) findViewById(R.id.btnSave)).setText(g ? "In Galerie speichern" : "Text kopieren");
+        ((Button) findViewById(R.id.btnSave)).setText(g ? "Speichern" : "Kopieren");
     }
 
     // ---------------------------------------------------------------- Teilen / Speichern
@@ -197,8 +319,8 @@ public class SermonActivity extends Activity {
     private void saveToGallery() {
         if (summary == null) return;
         if (!showGraphic) {
-            android.content.ClipboardManager cm = getSystemService(android.content.ClipboardManager.class);
-            cm.setPrimaryClip(android.content.ClipData.newPlainText(summary.titel, text.getText()));
+            ClipboardManager cm = getSystemService(ClipboardManager.class);
+            cm.setPrimaryClip(ClipData.newPlainText(summary.titel, text.getText()));
             Toast.makeText(this, "Text kopiert", Toast.LENGTH_SHORT).show();
             return;
         }
@@ -229,6 +351,7 @@ public class SermonActivity extends Activity {
     @Override
     public boolean onCreateOptionsMenu(Menu menu) {
         menu.add(0, 1, 0, "Transkript ansehen / bearbeiten");
+        menu.add(0, 4, 0, "Bearbeiten");
         menu.add(0, 2, 0, "Neu zusammenfassen");
         menu.add(0, 3, 0, "Löschen");
         return true;
@@ -242,7 +365,10 @@ public class SermonActivity extends Activity {
                 finish();
                 return true;
             case 2:
-                summarize();
+                show(MODE_CHOOSE);
+                return true;
+            case 4:
+                if (summary != null) openEditor(false);
                 return true;
             case 3:
                 new AlertDialog.Builder(this)

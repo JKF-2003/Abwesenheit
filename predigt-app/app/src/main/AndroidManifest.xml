@@ -9,6 +9,8 @@
         <intent>
             <action android:name="android.speech.RecognitionService" />
         </intent>
+        <!-- Claude-App öffnen (kostenlose Zusammenfassung per Kopieren/Einfügen) -->
+        <package android:name="com.anthropic.claude" />
     </queries>
 
     <application
@@ -36,6 +38,10 @@
         <activity
             android:name=".SermonActivity"
             android:parentActivityName=".MainActivity" />
+
+        <activity
+            android:name=".EditSummaryActivity"
+            android:windowSoftInputMode="adjustResize" />
 
         <provider
             android:name="androidx.core.content.FileProvider"

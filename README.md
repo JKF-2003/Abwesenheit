@@ -15,7 +15,7 @@ Alle Sprachen folgen demselben Lehrplan: Hallo Welt → Variablen → Rechnen �
 if/else → Schleifen → Funktionen → Arrays → Strings → FizzBuzz → Primzahlen.
 
 > **Neu im Repo:** [Predigt-Notizen](predigt-app/README.md) – eine Android-App, die Predigten mitschreibt,
-> mit Claude zusammenfasst und eine teilbare Grafik daraus macht (`Predigt-Notizen.apk` unter Releases).
+> zusammenfasst (kostenlos über die Claude-App oder offline) und eine teilbare Grafik daraus macht (`Predigt-Notizen.apk` unter Releases).
 
 ## Funktionen
 

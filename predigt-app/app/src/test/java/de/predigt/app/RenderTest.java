@@ -58,6 +58,15 @@ public class RenderTest {
     }
 
     @Test
+    public void rendersOfflineGraphic() throws Exception {
+        Bitmap bmp = new GraphicRenderer(OfflineSummarizer.summarize(FreeModesTest.SAMPLE), 1765706400000L).render();
+        File out = new File(System.getProperty("renderOut", "build/test-graphic.png").replace(".png", "-offline.png"));
+        try (FileOutputStream f = new FileOutputStream(out)) {
+            bmp.compress(Bitmap.CompressFormat.PNG, 100, f);
+        }
+    }
+
+    @Test
     public void jsonRoundTrip() {
         String json = SummaryJson.write(sample());
         Summary back = SummaryJson.parse(json);

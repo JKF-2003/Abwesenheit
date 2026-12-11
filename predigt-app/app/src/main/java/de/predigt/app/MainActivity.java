@@ -19,7 +19,6 @@ import java.util.List;
 public class MainActivity extends Activity {
 
     private SermonStore store;
-    private Prefs prefs;
     private final List<Sermon> sermons = new ArrayList<>();
     private ArrayAdapter<Sermon> adapter;
     private TextView empty;
@@ -29,7 +28,6 @@ public class MainActivity extends Activity {
         super.onCreate(savedInstanceState);
         setContentView(R.layout.activity_main);
         store = new SermonStore(this);
-        prefs = new Prefs(this);
 
         empty = findViewById(R.id.empty);
         ListView list = findViewById(R.id.list);
@@ -55,8 +53,6 @@ public class MainActivity extends Activity {
 
         findViewById(R.id.btnNew).setOnClickListener(v ->
                 startActivity(new Intent(this, RecordActivity.class)));
-
-        if (prefs.apiKey().isEmpty() && savedInstanceState == null) showSettings();
     }
 
     @Override
