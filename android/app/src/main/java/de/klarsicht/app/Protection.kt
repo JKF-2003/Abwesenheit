@@ -13,8 +13,8 @@ object Protection {
     const val RELEASE_WINDOW_MS = 60 * 60 * 1000L
     const val DEFAULT_COOLDOWN_SEC = 24 * 3600L
 
-    val COOLDOWN_CHOICES_SEC = longArrayOf(3600, 6 * 3600, 24 * 3600, 3 * 24 * 3600, 7 * 24 * 3600)
-    val COOLDOWN_LABELS = arrayOf("1 Stunde", "6 Stunden", "24 Stunden (empfohlen)", "3 Tage", "7 Tage")
+    val COOLDOWN_CHOICES_SEC = longArrayOf(60, 120, 300, 3600, 6 * 3600, 24 * 3600, 3 * 24 * 3600, 7 * 24 * 3600)
+    val COOLDOWN_LABELS = arrayOf("1 Minute", "2 Minuten", "5 Minuten", "1 Stunde", "6 Stunden", "24 Stunden (empfohlen)", "3 Tage", "7 Tage")
 
     enum class Phase { OFF, ACTIVE, PENDING, RELEASED }
 

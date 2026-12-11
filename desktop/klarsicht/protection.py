@@ -11,6 +11,9 @@ from __future__ import annotations
 RELEASE_WINDOW_S = 3600
 DEFAULT_COOLDOWN_S = 24 * 3600
 CHOICES = [
+    (60, "1 Minute"),
+    (120, "2 Minuten"),
+    (300, "5 Minuten"),
     (3600, "1 Stunde"),
     (6 * 3600, "6 Stunden"),
     (24 * 3600, "24 Stunden (empfohlen)"),

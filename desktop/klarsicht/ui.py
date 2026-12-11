@@ -547,7 +547,8 @@ class App:
         s = self.store.settings
         wait = protection.label(s.protect_cooldown_s)
         if not self.protect_choice.get() or phase != "off":
-            current = next((t for v, t in protection.CHOICES if v == s.protect_cooldown_s), protection.CHOICES[2][1])
+            current = next((t for v, t in protection.CHOICES if v == s.protect_cooldown_s),
+                           protection.label(protection.DEFAULT_COOLDOWN_S) + " (empfohlen)")
             self.protect_choice.set(current)
         self.protect_combo.configure(state="readonly" if phase in ("off", "released") else "disabled")
         b1, b2 = self.protect_btn1, self.protect_btn2
