@@ -87,10 +87,15 @@ def label(sec: int) -> str:
 
 
 def format_remaining(sec: float) -> str:
-    total_min = int((sec + 59) // 60)
-    d, h, m = total_min // 1440, (total_min % 1440) // 60, total_min % 60
+    """Sekundengenau: „2 T 05 Std 03 Min 09 Sek“, „1 Std 05 Min 09 Sek“, „4 Min 09 Sek“, „9 Sek“."""
+    import math
+
+    total = max(0, math.ceil(sec))
+    d, h, m, s = total // 86400, (total % 86400) // 3600, (total % 3600) // 60, total % 60
     if d:
-        return f"{d} T {h} Std" if h else f"{d} T"
+        return f"{d} T {h:02d} Std {m:02d} Min {s:02d} Sek"
     if h:
-        return f"{h} Std {m} Min"
-    return f"{m} Min"
+        return f"{h} Std {m:02d} Min {s:02d} Sek"
+    if m:
+        return f"{m} Min {s:02d} Sek"
+    return f"{s} Sek"

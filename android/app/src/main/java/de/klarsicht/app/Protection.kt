@@ -89,15 +89,19 @@ object Protection {
         return DANGER_WORDS.any { all.contains(it) }
     }
 
+    /** Sekundengenau: „2 T 05 Std 03 Min 09 Sek“, „1 Std 05 Min 09 Sek“, „4 Min 09 Sek“, „9 Sek“. */
     fun formatRemaining(ms: Long): String {
-        val totalMin = (ms + 59_999) / 60_000
-        val d = totalMin / 1440
-        val h = (totalMin % 1440) / 60
-        val m = totalMin % 60
+        val total = (ms.coerceAtLeast(0) + 999) / 1000
+        val d = total / 86400
+        val h = (total % 86400) / 3600
+        val m = (total % 3600) / 60
+        val s = total % 60
+        fun two(v: Long) = v.toString().padStart(2, '0')
         return when {
-            d > 0 -> if (h > 0) "$d T $h Std" else "$d T"
-            h > 0 -> "$h Std $m Min"
-            else -> "$m Min"
+            d > 0 -> "$d T ${two(h)} Std ${two(m)} Min ${two(s)} Sek"
+            h > 0 -> "$h Std ${two(m)} Min ${two(s)} Sek"
+            m > 0 -> "$m Min ${two(s)} Sek"
+            else -> "$s Sek"
         }
     }
 

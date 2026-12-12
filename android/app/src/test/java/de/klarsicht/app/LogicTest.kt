@@ -214,4 +214,12 @@ class WhatsAppReportTest {
         assertTrue(Protection.coreLocked(uninstallOn, pending))
         assertFalse(Protection.coreLocked(uninstallOn, released))
     }
+
+    @Test
+    fun remainingToTheSecond() {
+        assertEquals("1 T 02 Std 03 Min 10 Sek", Protection.formatRemaining((26 * 3600 + 3 * 60 + 9) * 1000L + 200))
+        assertEquals("1 Std 30 Min 00 Sek", Protection.formatRemaining(90 * 60_000L))
+        assertEquals("1 Min 09 Sek", Protection.formatRemaining(69_000L))
+        assertEquals("9 Sek", Protection.formatRemaining(9_000L))
+    }
 }

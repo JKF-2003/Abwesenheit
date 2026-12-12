@@ -142,7 +142,10 @@ def test_protection_phases():
     phase, _ = p.status(True, req, 24 * h, req + 24 * h + 1)
     assert phase == "released" and not p.guarding(phase)
     assert p.status(True, req, 24 * h, req + 25 * h + 1)[0] == "active"
-    assert p.format_remaining(90 * 60) == "1 Std 30 Min"
+    assert p.format_remaining(90 * 60) == "1 Std 30 Min 00 Sek"
+    assert p.format_remaining(26 * 3600 + 3 * 60 + 9.2) == "1 T 02 Std 03 Min 10 Sek"
+    assert p.format_remaining(69) == "1 Min 09 Sek"
+    assert p.format_remaining(9) == "9 Sek"
 
 
 def test_settings_protection():

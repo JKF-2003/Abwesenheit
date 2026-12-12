@@ -633,7 +633,7 @@ class App:
         phase, rest = self.protection_phase()
         s = self.store.settings
         wait = protection.label(s.protect_cooldown_s)
-        if not self.protect_choice.get() or phase != "off":
+        if not self.protect_choice.get() or phase in ("active", "pending"):
             current = next((t for v, t in protection.CHOICES if v == s.protect_cooldown_s),
                            protection.label(protection.DEFAULT_COOLDOWN_S) + " (empfohlen)")
             self.protect_choice.set(current)
@@ -836,7 +836,7 @@ class App:
         except Exception:  # noqa: BLE001
             log.exception("Schutz-Wartung fehlgeschlagen")
         self.refresh()
-        self.root.after(5000, self.periodic)
+        self.root.after(1000, self.periodic)  # jede Sekunde: Countdown sekundengenau
 
     def poll(self):
         try:
