@@ -40,6 +40,43 @@ object Detection {
     /** Klare Nacktheit. (Freier Männeroberkörper zählt bewusst nicht – Badehose.) */
     private val EXPOSED = intArrayOf(BREAST_EXPOSED, F_GENITALIA_EXPOSED, M_GENITALIA_EXPOSED, ANUS_EXPOSED)
 
+    /**
+     * Klassen, die das Modell bei Gegenständen (Werkzeug, Griffe, Obst …) am häufigsten
+     * fälschlich meldet → höhere Schwelle.
+     */
+    private val OBJECT_PRONE = intArrayOf(M_GENITALIA_EXPOSED, ANUS_EXPOSED, BUTTOCKS_EXPOSED)
+    const val OBJECT_PRONE_EXTRA = 0.10f
+
+    /** Mindestwert, ab dem ein anderes Körperteil als „Mensch im Bild“ zählt. */
+    const val CONTEXT_MIN = 0.35f
+
+    /**
+     * Körperteile, die einen Menschen im Bild belegen. Füße und Achseln zählen bewusst nicht:
+     * Hände und Haut in Nahaufnahme hält das Modell oft dafür.
+     */
+    private val CONTEXT = intArrayOf(
+        1, 12, // Gesichter
+        13, 8, // Bauch frei / bedeckt
+        3, 16, // Brust frei / bedeckt
+        2, 17, // Gesäß frei / bedeckt
+        0, 4, 14, 6, 15, // Intimbereich / Anus
+        5, // Männeroberkörper
+    )
+
+    /** Ohne weiteres Körperteil im Bild zählt ein Treffer nur, wenn das Modell sehr sicher ist. */
+    fun strongThreshold(threshold: Float): Float = minOf(threshold + 0.25f, 0.90f)
+
+    /** Gibt es außer [except] ein weiteres Körperteil im Bild (Gesicht, Bauch, Achseln, Füße …)? */
+    fun hasBodyContext(s: FloatArray, except: Int): Boolean =
+        CONTEXT.any { it != except && s[it] >= CONTEXT_MIN }
+
+    /** Freie Körperstelle mit Schutz vor Fehlalarmen. */
+    private fun exposedHit(s: FloatArray, c: Int, threshold: Float): Boolean {
+        val t = threshold + if (c in OBJECT_PRONE) OBJECT_PRONE_EXTRA else 0f
+        if (s[c] < t) return false
+        return s[c] >= strongThreshold(t) || hasBodyContext(s, c)
+    }
+
     /** Empfindlichkeit 1..5 → minimale Modell-Konfidenz. */
     fun thresholdFor(sensitivity: Int): Float = when (sensitivity) {
         1 -> 0.75f
@@ -58,17 +95,17 @@ object Detection {
     fun evaluate(maxScores: FloatArray, threshold: Float, includeCovered: Boolean): Verdict {
         require(maxScores.size == LABELS.size)
         for (c in EXPOSED) {
-            if (maxScores[c] >= threshold) return Verdict(true, LABELS[c], maxScores[c])
+            if (exposedHit(maxScores, c, threshold)) return Verdict(true, LABELS[c], maxScores[c])
         }
-        // Gesäß wird vom Modell auch bei knappen Bikinis gemeldet → etwas strengere Schwelle
-        if (maxScores[BUTTOCKS_EXPOSED] >= threshold + 0.10f) {
+        // Gesäß wird auch bei knappen Bikinis und Gegenständen gemeldet → strengere Schwelle (OBJECT_PRONE)
+        if (exposedHit(maxScores, BUTTOCKS_EXPOSED, threshold)) {
             return Verdict(true, LABELS[BUTTOCKS_EXPOSED], maxScores[BUTTOCKS_EXPOSED])
         }
         if (includeCovered) {
             val t = threshold + 0.05f
             // Bedeckter Intimbereich / Gesäß: typisch für Unterwäsche & Bademode
             for (c in intArrayOf(GENITALIA_COVERED, BUTTOCKS_COVERED)) {
-                if (maxScores[c] >= t) return Verdict(true, LABELS[c], maxScores[c])
+                if (maxScores[c] >= t && (maxScores[c] >= strongThreshold(t) || hasBodyContext(maxScores, c))) return Verdict(true, LABELS[c], maxScores[c])
             }
             // Bedeckte Brust allein trifft auch auf T-Shirts zu → nur zusammen mit freiem Bauch
             if (maxScores[BREAST_COVERED] >= t && maxScores[BELLY_EXPOSED] >= 0.30f) {

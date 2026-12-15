@@ -46,12 +46,25 @@ class DetectionTest {
     }
 
     @Test fun exposedIsBlocked() {
-        val v = Detection.evaluate(scores("FEMALE_BREAST_EXPOSED" to 0.7f), 0.5f, false)
+        val v = Detection.evaluate(scores("FEMALE_BREAST_EXPOSED" to 0.7f, "FACE_FEMALE" to 0.6f), 0.5f, false)
         assertTrue(v.hit)
+        // sehr sicher → auch ohne weiteres Körperteil
+        assertTrue(Detection.evaluate(scores("FEMALE_BREAST_EXPOSED" to 0.8f), 0.5f, false).hit)
+    }
+
+    @Test fun objectsAndHandsAreNotBlocked() {
+        // Werkzeug: einzelne Klasse mittelstark, kein Mensch im Bild
+        assertFalse(Detection.evaluate(scores("MALE_GENITALIA_EXPOSED" to 0.62f), 0.5f, false).hit)
+        assertFalse(Detection.evaluate(scores("ANUS_EXPOSED" to 0.7f), 0.5f, true).hit)
+        // Hand in Nahaufnahme: Modell meint „Füße“ – zählt nicht als Mensch
+        assertFalse(Detection.evaluate(scores("FEMALE_BREAST_EXPOSED" to 0.6f, "FEET_EXPOSED" to 0.8f,
+            "ARMPITS_EXPOSED" to 0.5f), 0.5f, false).hit)
+        // echter Mensch im Bild → wird erkannt
+        assertTrue(Detection.evaluate(scores("MALE_GENITALIA_EXPOSED" to 0.65f, "BELLY_EXPOSED" to 0.5f), 0.5f, false).hit)
     }
 
     @Test fun underwearOnlyWhenEnabled() {
-        val s = scores("FEMALE_GENITALIA_COVERED" to 0.8f)
+        val s = scores("FEMALE_GENITALIA_COVERED" to 0.8f, "BELLY_EXPOSED" to 0.5f)
         assertFalse(Detection.evaluate(s, 0.5f, includeCovered = false).hit)
         assertTrue(Detection.evaluate(s, 0.5f, includeCovered = true).hit)
     }

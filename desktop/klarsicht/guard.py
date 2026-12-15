@@ -92,6 +92,14 @@ class Guard(threading.Thread):
             img = Image.frombytes("RGB", shot.size, shot.bgra, "raw", "BGRX")
             verdict = self.detector.analyze(img, s.threshold, s.block_covered)
             if verdict.hit:
+                # Gegen Fehlalarme: kurz danach ein zweites Mal prüfen, erst dann blockieren
+                self.stop_event.wait(0.4)
+                shot = grabber.grab(mon)
+                img = Image.frombytes("RGB", shot.size, shot.bgra, "raw", "BGRX")
+                second = self.detector.analyze(img, s.threshold, s.block_covered)
+                if not second.hit:
+                    log.info("Treffer %s %.2f nicht bestätigt", verdict.label, verdict.score)
+                    continue
                 log.info("Treffer %s %.2f", verdict.label, verdict.score)
                 if s.close_tab:
                     system.close_content(fg)

@@ -24,6 +24,35 @@ _I = {name: i for i, name in enumerate(LABELS)}
 EXPOSED = ["FEMALE_BREAST_EXPOSED", "FEMALE_GENITALIA_EXPOSED", "MALE_GENITALIA_EXPOSED", "ANUS_EXPOSED"]
 
 
+# Klassen, die das Modell bei Gegenständen (Werkzeug, Griffe, Obst …) am häufigsten fälschlich meldet
+OBJECT_PRONE = {"MALE_GENITALIA_EXPOSED", "ANUS_EXPOSED", "BUTTOCKS_EXPOSED"}
+OBJECT_PRONE_EXTRA = 0.10
+CONTEXT_MIN = 0.35  # ab hier zählt ein anderes Körperteil als „Mensch im Bild“
+# Körperteile, die einen Menschen belegen. Füße/Achseln zählen nicht: Hände und Haut in Nahaufnahme
+# hält das Modell oft dafür.
+CONTEXT = {"FACE_FEMALE", "FACE_MALE", "BELLY_EXPOSED", "BELLY_COVERED", "FEMALE_BREAST_EXPOSED",
+           "FEMALE_BREAST_COVERED", "BUTTOCKS_EXPOSED", "BUTTOCKS_COVERED", "FEMALE_GENITALIA_COVERED",
+           "FEMALE_GENITALIA_EXPOSED", "MALE_GENITALIA_EXPOSED", "ANUS_EXPOSED", "ANUS_COVERED",
+           "MALE_BREAST_EXPOSED"}
+
+
+def strong_threshold(threshold: float) -> float:
+    """Ohne weiteres Körperteil im Bild zählt ein Treffer nur, wenn das Modell sehr sicher ist."""
+    return min(threshold + 0.25, 0.90)
+
+
+def has_body_context(s, except_index: int) -> bool:
+    return any(i != except_index and s[_I[name]] >= CONTEXT_MIN for name in CONTEXT for i in (_I[name],))
+
+
+def _exposed_hit(s, name: str, threshold: float) -> bool:
+    i = _I[name]
+    t = threshold + (OBJECT_PRONE_EXTRA if name in OBJECT_PRONE else 0.0)
+    if s[i] < t:
+        return False
+    return s[i] >= strong_threshold(t) or has_body_context(s, i)
+
+
 def threshold_for(sensitivity: int) -> float:
     return {1: 0.75, 2: 0.62, 3: 0.50, 4: 0.40}.get(sensitivity, 0.32)
 
@@ -39,15 +68,15 @@ def evaluate(max_scores, threshold: float, include_covered: bool) -> Verdict:
     s = [float(x) for x in max_scores]
     assert len(s) == len(LABELS)
     for name in EXPOSED:
-        if s[_I[name]] >= threshold:
+        if _exposed_hit(s, name, threshold):
             return Verdict(True, name, s[_I[name]])
-    # Gesäß meldet das Modell auch bei knappen Bikinis → etwas strengere Schwelle
-    if s[_I["BUTTOCKS_EXPOSED"]] >= threshold + 0.10:
+    # Gesäß meldet das Modell auch bei knappen Bikinis und Gegenständen → strengere Schwelle
+    if _exposed_hit(s, "BUTTOCKS_EXPOSED", threshold):
         return Verdict(True, "BUTTOCKS_EXPOSED", s[_I["BUTTOCKS_EXPOSED"]])
     if include_covered:
         t = threshold + 0.05
         for name in ("FEMALE_GENITALIA_COVERED", "BUTTOCKS_COVERED"):
-            if s[_I[name]] >= t:
+            if s[_I[name]] >= t and (s[_I[name]] >= strong_threshold(t) or has_body_context(s, _I[name])):
                 return Verdict(True, name, s[_I[name]])
         # Bedeckte Brust allein trifft auch auf T-Shirts zu → nur mit freiem Bauch
         if s[_I["FEMALE_BREAST_COVERED"]] >= t and s[_I["BELLY_EXPOSED"]] >= 0.30:

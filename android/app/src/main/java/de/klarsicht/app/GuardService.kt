@@ -61,6 +61,9 @@ class GuardService : AccessibilityService() {
     private var blocklist: DomainBlocklist? = null
 
     @Volatile private var scanning = false
+    /** Erster Treffer einer Bestätigung (0 = keiner). Erst ein zweiter Treffer kurz danach löst aus. */
+    @Volatile private var firstHitAt = 0L
+    private val CONFIRM_WINDOW_MS = 6_000L
     @Volatile private var scanStartedAt = 0L
     @Volatile var foregroundPkg: String = ""
         private set
@@ -303,7 +306,19 @@ class GuardService : AccessibilityService() {
                             "(%.0f %%)".format(verdict.score * 100) else "ok, nichts erkannt ($pkg)"
                         if (verdict.hit) {
                             Log.i(TAG, "Treffer ${verdict.label} %.2f".format(verdict.score))
-                            main.post { onIncident(Detection.describe(verdict.label) + " erkannt", pkg) }
+                            val now = System.currentTimeMillis()
+                            if (now - firstHitAt < CONFIRM_WINDOW_MS) {
+                                // Zweiter Treffer kurz hintereinander → wirklich blockieren
+                                firstHitAt = 0L
+                                main.post { onIncident(Detection.describe(verdict.label) + " erkannt", pkg) }
+                            } else {
+                                // Erster Treffer: sofort ein zweites Mal prüfen (gegen Fehlalarme)
+                                firstHitAt = now
+                                Diag.lastScanInfo += " – wird bestätigt …"
+                                main.postDelayed({ try { scanScreen() } catch (_: Throwable) {} }, 500)
+                            }
+                        } else {
+                            firstHitAt = 0L
                         }
                     }
                 } catch (t: Throwable) {

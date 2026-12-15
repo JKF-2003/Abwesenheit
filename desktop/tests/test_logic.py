@@ -53,10 +53,17 @@ class TestBlocklist:
 
 class TestDetectionLogic:
     def test_exposed(self):
-        assert evaluate(scores(FEMALE_BREAST_EXPOSED=0.7), 0.5, False).hit
+        assert evaluate(scores(FEMALE_BREAST_EXPOSED=0.7, FACE_FEMALE=0.6), 0.5, False).hit
+        assert evaluate(scores(FEMALE_BREAST_EXPOSED=0.8), 0.5, False).hit  # sehr sicher
+
+    def test_objects_and_hands(self):
+        assert not evaluate(scores(MALE_GENITALIA_EXPOSED=0.62), 0.5, False).hit
+        assert not evaluate(scores(ANUS_EXPOSED=0.7), 0.5, True).hit
+        assert not evaluate(scores(FEMALE_BREAST_EXPOSED=0.6, FEET_EXPOSED=0.8, ARMPITS_EXPOSED=0.5), 0.5, False).hit
+        assert evaluate(scores(MALE_GENITALIA_EXPOSED=0.65, BELLY_EXPOSED=0.5), 0.5, False).hit
 
     def test_underwear_optional(self):
-        s = scores(FEMALE_GENITALIA_COVERED=0.8)
+        s = scores(FEMALE_GENITALIA_COVERED=0.8, BELLY_EXPOSED=0.5)
         assert not evaluate(s, 0.5, False).hit
         assert evaluate(s, 0.5, True).hit
 
