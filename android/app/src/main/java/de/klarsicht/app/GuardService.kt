@@ -76,6 +76,7 @@ class GuardService : AccessibilityService() {
     @Volatile private var autoSendPkg: String? = null
     @Volatile private var autoSendUntil = 0L
     private var ignoredPkgs: Set<String> = emptySet()
+    private var cameraPkgs: Set<String> = emptySet()
 
     private val prefListener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
         if (key == Prefs.CUSTOM_DOMAINS || key == Prefs.KEYWORD_DOMAINS) blocklist = null
@@ -126,6 +127,14 @@ class GuardService : AccessibilityService() {
             getSystemService(InputMethodManager::class.java).enabledInputMethodList.map { it.packageName }
         } catch (_: Throwable) { emptyList() }
         ignoredPkgs = (imes + listOf("com.android.systemui")).toSet()
+        cameraPkgs = try {
+            listOf(
+                android.provider.MediaStore.INTENT_ACTION_STILL_IMAGE_CAMERA,
+                android.provider.MediaStore.ACTION_IMAGE_CAPTURE,
+                android.provider.MediaStore.INTENT_ACTION_VIDEO_CAMERA,
+            ).flatMap { action -> packageManager.queryIntentActivities(Intent(action), 0).map { it.activityInfo.packageName } }
+                .toSet() + setOf("com.sec.android.app.camera", "com.google.android.GoogleCamera")
+        } catch (_: Throwable) { setOf("com.sec.android.app.camera", "com.google.android.GoogleCamera") }
     }
 
     // ---------------------------------------------------------------- Ereignisse
@@ -283,6 +292,10 @@ class GuardService : AccessibilityService() {
         if (!pm.isInteractive) return
         val pkg = currentPackage() ?: foregroundPkg
         if (pkg == packageName || pkg in prefs.scanExemptApps) return
+        if (prefs.scanSkipCamera && pkg in cameraPkgs) {
+            Diag.lastScanInfo = "Kamera geöffnet – wird nicht gescannt ($pkg)"
+            return
+        }
 
         scanning = true
         scanStartedAt = System.currentTimeMillis()

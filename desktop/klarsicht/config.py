@@ -41,6 +41,7 @@ class Settings:
     custom_domains: list[str] = field(default_factory=list)
     blocked_processes: list[str] = field(default_factory=list)  # z. B. "pornapp.exe"
     scan_exempt_processes: list[str] = field(default_factory=list)
+    scan_skip_camera: bool = True  # Kamera-App nicht scannen (Fotos von Hand/Füßen)
     # Reaktion
     close_tab: bool = True  # Strg+W an das Fenster senden (Tab schließen)
     redirect_mode: str = "message"  # message | program | url | none

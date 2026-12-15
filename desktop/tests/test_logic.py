@@ -166,3 +166,13 @@ def test_settings_protection():
     assert p.core_locked("active", "off")
     assert p.core_locked("off", "active")
     assert not p.core_locked("active", "released")
+
+
+def test_camera_detection():
+    from klarsicht.guard import Guard
+    from klarsicht.system import Foreground
+
+    assert Guard._is_camera(Foreground(1, "WindowsCamera.exe", "Kamera"))
+    assert Guard._is_camera(Foreground(1, "ApplicationFrameHost.exe", "Kamera"))
+    assert not Guard._is_camera(Foreground(1, "ApplicationFrameHost.exe", "Fotos"))
+    assert not Guard._is_camera(Foreground(1, "chrome.exe", "Kamera kaufen"))

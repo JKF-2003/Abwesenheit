@@ -34,6 +34,13 @@
             app:title="Scan-Häufigkeit"
             app:useSimpleSummaryProvider="true" />
 
+        <SwitchPreferenceCompat
+            app:defaultValue="true"
+            app:key="scan_skip_camera"
+            app:summaryOff="Aus: Auch die Kamera wird gescannt"
+            app:summaryOn="An: Beim Fotografieren (z. B. Hand oder Füße) wird nicht gescannt. Fotos in der Galerie werden weiter geprüft."
+            app:title="Kamera nicht scannen" />
+
         <MultiSelectListPreference
             app:key="scan_exempt_apps"
             app:summary="Apps, deren Bildschirm nicht gescannt wird (z. B. Banking)"

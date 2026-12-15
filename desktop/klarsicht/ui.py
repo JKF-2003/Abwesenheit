@@ -353,6 +353,7 @@ class App:
         self.sens_scale = scale
         self.sens_text.pack(anchor="w")
         self._check(f, "block_covered", "Unterwäsche und Bademode ebenfalls blockieren (Standard: aus)")
+        self._check(f, "scan_skip_camera", "Kamera-App nicht scannen (z. B. beim Fotografieren von Hand oder Füßen)")
         ttk.Label(f, text="Scan-Intervall in Sekunden:").pack(anchor="w", pady=(10, 0))
         ttk.Spinbox(f, from_=0.5, to=10, increment=0.5, width=6,
                     textvariable=self._var("scan_interval_s", tk.DoubleVar)).pack(anchor="w")

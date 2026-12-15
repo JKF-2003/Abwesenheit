@@ -26,6 +26,8 @@ class Prefs(context: Context) {
             .split('\n', ',', ' ', ';').map { it.trim() }.filter { it.isNotEmpty() }
 
     val blockedApps: Set<String> get() = sp.getStringSet(BLOCKED_APPS, emptySet()) ?: emptySet()
+    /** Kamera-Apps nicht scannen (Fotos von Hand/Füßen sollen nicht auslösen). */
+    val scanSkipCamera get() = sp.getBoolean(SCAN_SKIP_CAMERA, true)
     val scanExemptApps: Set<String> get() = sp.getStringSet(SCAN_EXEMPT_APPS, emptySet()) ?: emptySet()
 
     // --- Reaktion ------------------------------------------------------------------
@@ -133,6 +135,7 @@ class Prefs(context: Context) {
         const val CUSTOM_DOMAINS = "custom_domains"
         const val BLOCKED_APPS = "blocked_apps"
         const val SCAN_EXEMPT_APPS = "scan_exempt_apps"
+        const val SCAN_SKIP_CAMERA = "scan_skip_camera"
         const val REDIRECT_MODE = "redirect_mode"
         const val REDIRECT_APP = "redirect_app"
         const val REDIRECT_MESSAGE = "redirect_message"

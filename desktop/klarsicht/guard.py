@@ -59,7 +59,8 @@ class Guard(threading.Thread):
                     system.kill(fg.pid)
                     self._incident(f"Gesperrte App: {fg.name}", None)
                 elif grabber and self.detector and s.scan_enabled and not self.overlay_visible.is_set():
-                    if not (fg and (fg.pid == self.my_pid or fg.name.lower() in self._lower(s.scan_exempt_processes))):
+                    if not (fg and (fg.pid == self.my_pid or fg.name.lower() in self._lower(s.scan_exempt_processes)
+                                    or (s.scan_skip_camera and self._is_camera(fg)))):
                         self._scan(grabber, fg)
             except Exception:  # noqa: BLE001
                 log.exception("Fehler in der Überwachung")
@@ -69,6 +70,14 @@ class Guard(threading.Thread):
     @staticmethod
     def _lower(items):
         return {os.path.basename(i).lower() for i in items}
+
+    @staticmethod
+    def _is_camera(fg) -> bool:
+        """Windows-Kamera-App (läuft oft im ApplicationFrameHost mit Fenstertitel „Kamera“)."""
+        name = (fg.name or "").lower()
+        if name in ("windowscamera.exe", "camera.exe"):
+            return True
+        return name == "applicationframehost.exe" and (fg.title or "").strip().lower() in ("kamera", "camera")
 
     def _is_blocked_app(self, name: str) -> bool:
         n = name.lower()
