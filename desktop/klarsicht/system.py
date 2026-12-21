@@ -298,3 +298,48 @@ def hold_files(folder: Path) -> list:
             except OSError:
                 pass
     return handles
+
+
+# ------------------------------------------------------------------ Herunterfahren
+
+_shutdown_proc = None  # Referenz halten, sonst räumt Python den Rückruf weg
+
+
+def install_shutdown_hook(root, on_end) -> bool:
+    """Windows: Beim Abmelden/Herunterfahren sofort sauber beenden statt das Herunterfahren aufzuhalten.
+
+    Hängt sich an das Hauptfenster (WM_QUERYENDSESSION / WM_ENDSESSION)."""
+    global _shutdown_proc
+    if not IS_WIN:
+        return False
+    import ctypes
+    from ctypes import wintypes
+
+    try:
+        user32 = ctypes.WinDLL("user32", use_last_error=True)
+        lresult = ctypes.c_ssize_t
+        wndproc = ctypes.WINFUNCTYPE(lresult, wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM)
+        set_long = getattr(user32, "SetWindowLongPtrW", None) or user32.SetWindowLongW
+        set_long.restype = ctypes.c_void_p
+        set_long.argtypes = [wintypes.HWND, ctypes.c_int, ctypes.c_void_p]
+        user32.CallWindowProcW.restype = lresult
+        user32.CallWindowProcW.argtypes = [ctypes.c_void_p, wintypes.HWND, wintypes.UINT, wintypes.WPARAM,
+                                           wintypes.LPARAM]
+        hwnd = int(root.wm_frame(), 16)  # äußeres Tk-Fenster
+        old = [None]
+
+        def proc(h, msg, wp, lp):
+            if msg == 0x0011:  # WM_QUERYENDSESSION: Herunterfahren erlauben
+                return 1
+            if msg == 0x0016 and wp:  # WM_ENDSESSION: Sitzung endet wirklich
+                try:
+                    on_end()
+                finally:
+                    os._exit(0)
+            return user32.CallWindowProcW(old[0], h, msg, wp, lp)
+
+        _shutdown_proc = wndproc(proc)
+        old[0] = set_long(hwnd, -4, ctypes.cast(_shutdown_proc, ctypes.c_void_p))  # GWLP_WNDPROC
+        return bool(old[0])
+    except Exception:  # noqa: BLE001
+        return False

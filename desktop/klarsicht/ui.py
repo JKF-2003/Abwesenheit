@@ -254,6 +254,8 @@ class App:
         self.root.after(1000, self.periodic)
         if background:
             self.root.iconify()
+        self.root.protocol("WM_SAVE_YOURSELF", self.shutdown_now)
+        self.root.after(100, lambda: system.install_shutdown_hook(self.root, self.cleanup))
 
     # ------------------------------------------------------------------- Aufbau
     def _build(self):
@@ -991,6 +993,31 @@ class App:
     def run(self):
         self.root.mainloop()
 
+    def cleanup(self):
+        """Alles sauber anhalten: Überwachung stoppen, Zustand speichern, Dateien freigeben."""
+        try:
+            self.guard.stop()
+            self.guard.join(timeout=3)  # laufende Bilderkennung zu Ende rechnen lassen
+        except Exception:  # noqa: BLE001
+            pass
+        for h in self._held_files:
+            try:
+                h.close()
+            except OSError:
+                pass
+        self._held_files = []
+        try:
+            self.store.save_state()
+        except OSError:
+            pass
+        log.info("Klarsicht beendet")
+        logging.shutdown()
+
+    def shutdown_now(self):
+        """Windows meldet sich ab/fährt herunter → sofort und sauber beenden."""
+        self.cleanup()
+        os._exit(0)
+
 
 def main():
     logging.basicConfig(
@@ -1008,4 +1035,9 @@ def main():
             except OSError:
                 pass
         return
-    App(background=background).run()
+    app = App(background=background)
+    app.run()
+    # Fenster zu → sauber beenden. os._exit verhindert, dass die Bilderkennung (onnxruntime) beim
+    # Aufräumen von Python abstürzt („Programm wurde nicht richtig beendet“).
+    app.cleanup()
+    os._exit(0)
