@@ -95,10 +95,10 @@ class MainActivity : AppCompatActivity() {
         findViewById<Button>(R.id.settingsWaitButton).setOnClickListener { chooseSettingsWait() }
         dnsSwitch.setOnCheckedChangeListener { _, checked ->
             if (updatingSwitch) return@setOnCheckedChangeListener
-            if (!checked && prefs.coreLocked()) {
-                android.widget.Toast.makeText(this, "Schutz aktiv: erst eine Freigabe anfordern",
-                    android.widget.Toast.LENGTH_LONG).show()
-                refresh(); return@setOnCheckedChangeListener
+            if (!checked && (prefs.coreLocked() || Relapse.isLocked(prefs))) {
+                refresh()
+                explainVpnLocked()
+                return@setOnCheckedChangeListener
             }
             if (checked) {
                 val consent = VpnService.prepare(this)
@@ -107,7 +107,6 @@ class MainActivity : AppCompatActivity() {
                     DnsVpnService.start(this)
                 }
             } else {
-                if (Relapse.isLocked(prefs)) { refresh(); return@setOnCheckedChangeListener }
                 prefs.dnsEnabled = false
                 DnsVpnService.stop(this)
             }
@@ -187,7 +186,14 @@ class MainActivity : AppCompatActivity() {
         findViewById<TextView>(R.id.diag).text = diagnosis(running)
 
         updatingSwitch = true
-        dnsSwitch.isChecked = prefs.dnsEnabled && DnsVpnService.running
+        val vpnOn = prefs.dnsEnabled && DnsVpnService.running
+        dnsSwitch.isChecked = vpnOn
+        findViewById<TextView>(R.id.dnsStatus).text = when {
+            vpnOn && prefs.coreLocked() -> "VPN ist AN · Ausschalten erst nach einer Freigabe"
+            vpnOn -> "VPN ist AN"
+            prefs.dnsEnabled -> "VPN startet … (falls es aus bleibt: Schalter aus und wieder an)"
+            else -> "VPN ist AUS"
+        }
         reportSwitch.isChecked = prefs.reportEnabled
         updatingSwitch = false
         val who = prefs.reportName.ifBlank { prefs.reportNumber }
@@ -452,5 +458,36 @@ class MainActivity : AppCompatActivity() {
             }
             .setNegativeButton("Abbrechen", null)
             .show()
+    }
+
+    /** Warum sich das VPN gerade nicht ausschalten lässt – mit direktem Weg zur Freigabe. */
+    private fun explainVpnLocked() {
+        val b = AlertDialog.Builder(this).setTitle("VPN bleibt an")
+        when {
+            Relapse.isLocked(prefs) -> b.setMessage("Während einer Sperre lässt sich das VPN nicht ausschalten. " +
+                "Die Sperre endet in ${Relapse.formatRemaining(prefs.lockUntil - System.currentTimeMillis())}.")
+                .setPositiveButton("OK", null)
+            prefs.settingsWaitSec > 0 -> {
+                val st = prefs.settingsProtection()
+                if (st.phase == Protection.Phase.PENDING) {
+                    b.setMessage("Die Einstellungs-Freigabe läuft. Noch ${Protection.formatRemaining(st.remainingMs)}, " +
+                        "dann kannst du das VPN 15 Minuten lang ausschalten.").setPositiveButton("OK", null)
+                } else {
+                    b.setMessage("Der Einstellungs-Schutz ist aktiv. Nach " +
+                        "${Protection.settingsLabel(prefs.settingsWaitSec)} kannst du das VPN 15 Minuten lang " +
+                        "ausschalten. Es wird niemand benachrichtigt.")
+                        .setPositiveButton("Freigabe anfordern") { _, _ ->
+                            prefs.settingsRequestedAt = System.currentTimeMillis()
+                            refresh()
+                        }
+                        .setNegativeButton("Abbrechen", null)
+                }
+            }
+            else -> b.setMessage("Der Deinstallations-Schutz ist aktiv. Damit du das VPN ohne die lange Wartezeit " +
+                "ausschalten kannst, stelle unter „5 · Einstellungs-Schutz“ eine kurze Wartezeit ein (z. B. 1 Minute). " +
+                "Dann reicht eine Einstellungs-Freigabe – ohne Nachricht.")
+                .setPositiveButton("OK", null)
+        }
+        b.show()
     }
 }

@@ -88,15 +88,22 @@
                     android:id="@+id/dnsSwitch"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:text="2 · Webseiten-Filter (DNS)"
+                    android:text="2 · VPN-Webseiten-Filter"
                     android:textSize="18sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:id="@+id/dnsStatus"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="4dp"
                     android:textStyle="bold" />
 
                 <TextView
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="4dp"
-                    android:text="Sperrt Pornoseiten in allen Apps und Browsern. Android zeigt dafür ein Schlüssel-Symbol (VPN) an – es wird nur die Namensauflösung gefiltert, dein Verkehr bleibt unverändert." />
+                    android:text="Mit dem Schalter oben schaltest du das VPN ein und aus. Es sperrt Pornoseiten in allen Apps und Browsern. Android zeigt dafür ein Schlüssel-Symbol an – es wird nur die Namensauflösung gefiltert, dein Verkehr bleibt unverändert." />
             </LinearLayout>
         </com.google.android.material.card.MaterialCardView>
 
